@@ -1,0 +1,124 @@
+"""Argument parsing for ceph-zypper."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+
+from constants.defaults import TEARDOWN_LEVELS
+
+
+@dataclass
+class Args:
+    command: str
+    context: str = ""
+    env_name: str = ""
+    configuration: str = ""
+    credentials: str = ""
+    level: str = "all"
+    suite: str = "tests/sanity"
+    scale_profile: str = ""
+    installer_export: str = ""
+    installer_filename: str = ""
+    installer_source: str = ""
+    work_dir: str = ""
+    ssh_private_key: str = ""
+    dry_run: bool = False
+    pytest_args: list[str] = field(default_factory=list)
+
+
+def parse_args(argv: list[str] | None = None) -> Args:
+    parser = argparse.ArgumentParser(
+        prog="ceph-zypper",
+        description="Deploy, test, and tear down IBM Storage Scale environments.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    deploy = sub.add_parser(
+        "deploy",
+        help="Provision VSIs, install Scale, and write work/context/<env>/run.yaml.",
+    )
+    _add_common(deploy)
+    deploy.add_argument("--env-name", required=True)
+    deploy.add_argument(
+        "--work-dir",
+        default="",
+        help="Root for run manifests (default: ./work)",
+    )
+    deploy.add_argument(
+        "--ssh-private-key",
+        default="",
+        help="SSH private key for the IBM Cloud key injected into VSIs",
+    )
+    deploy.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Use FakeCloudProvider and RecordingRunner; no IBM Cloud or SSH calls",
+    )
+
+    tests = sub.add_parser("run-tests", help="Run pytest against an environment.")
+    _add_common(tests)
+    tests.add_argument("--env-name", required=True)
+    tests.add_argument("--suite", default="tests/sanity")
+
+    teardown = sub.add_parser(
+        "teardown",
+        help="Tear down by env name prefix. Levels: ces, scale, all.",
+    )
+    _add_common(teardown)
+    teardown.add_argument("--env-name", required=True)
+    teardown.add_argument("--level", choices=TEARDOWN_LEVELS, default="all")
+    teardown.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Skip live IBM Cloud deletes",
+    )
+
+    known, extra = parser.parse_known_args(argv)
+    return Args(
+        command=str(known.command),
+        context=str(getattr(known, "context", "") or ""),
+        env_name=str(getattr(known, "env_name", "") or ""),
+        configuration=str(getattr(known, "configuration", "") or ""),
+        credentials=str(getattr(known, "credentials", "") or ""),
+        level=str(getattr(known, "level", "all") or "all"),
+        suite=str(getattr(known, "suite", "tests/sanity") or "tests/sanity"),
+        scale_profile=str(getattr(known, "scale_profile", "") or ""),
+        installer_export=str(getattr(known, "installer_export", "") or ""),
+        installer_filename=str(getattr(known, "installer_filename", "") or ""),
+        installer_source=str(getattr(known, "installer_source", "") or ""),
+        work_dir=str(getattr(known, "work_dir", "") or ""),
+        ssh_private_key=str(getattr(known, "ssh_private_key", "") or ""),
+        dry_run=bool(getattr(known, "dry_run", False)),
+        pytest_args=extra,
+    )
+
+
+def _add_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--context", default="", help="Deployment YAML under deployments/")
+    parser.add_argument("--configuration", default="", help="Profile file")
+    parser.add_argument("--credentials", default="", help="Credentials YAML")
+    parser.add_argument(
+        "--scale-profile",
+        default="",
+        help="Override the context scale_profile (for example scale-6.0-dev)",
+    )
+    parser.add_argument(
+        "--installer-source",
+        choices=["nfs", "http", "local"],
+        default="",
+        help="Where the installer is fetched from. local is a file or folder on this machine.",
+    )
+    parser.add_argument(
+        "--installer-export",
+        default="",
+        help=(
+            "NFS export, HTTP URL, or a file or folder on this machine. "
+            "An existing local path is uploaded to the admin node."
+        ),
+    )
+    parser.add_argument(
+        "--installer-filename",
+        default="",
+        help="Installer file name when the location is a folder that holds more than one",
+    )

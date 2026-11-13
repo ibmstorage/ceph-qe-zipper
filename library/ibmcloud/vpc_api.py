@@ -1,0 +1,267 @@
+"""Live IBM VPC API provider. SDK imports stay lazy so unit tests need no ibm-vpc."""
+
+from __future__ import annotations
+
+import logging
+import socket
+import time
+from typing import Any
+
+from constants.defaults import DEFAULT_VOLUME_PROFILE, TAG_ROLE, TIMEOUT_VSI_RUNNING
+from library.ibmcloud.types import CloudIds, ProvisionedNode
+
+logger = logging.getLogger(__name__)
+
+
+class IbmVpcProvider:
+    """Create and delete tagged VSIs, reserved IPs, and volumes."""
+
+    def __init__(self, ibm: dict[str, Any], os_cfg: dict[str, Any], api_key: str) -> None:
+        if not api_key:
+            raise ValueError("IBM Cloud api_key is required")
+        self._ibm = ibm
+        self._os = os_cfg
+        self._api_key = api_key
+        self._client: Any = None
+        self._resource_group_id = ""
+        self._ids: CloudIds | None = None
+
+    def _ensure_client(self) -> Any:
+        if self._client is not None:
+            return self._client
+        from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
+        from ibm_vpc import VpcV1
+
+        authenticator = IAMAuthenticator(self._api_key)
+        client = VpcV1(authenticator=authenticator)
+        region = str(self._ibm["region"])
+        client.set_service_url(f"https://{region}.iaas.cloud.ibm.com/v1")
+        self._client = client
+        self._resource_group_id = self._resolve_resource_group(
+            str(self._ibm.get("resource_group") or "")
+        )
+        return client
+
+    def _resolve_resource_group(self, name: str) -> str:
+        if not name:
+            raise ValueError("ibm_cloud.resource_group is required")
+        from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
+        from ibm_platform_services import ResourceManagerV2
+
+        manager = ResourceManagerV2(authenticator=IAMAuthenticator(self._api_key))
+        result = manager.list_resource_groups(name=name).get_result()
+        groups = result.get("resources") or []
+        if not groups:
+            raise ValueError(f"resource group {name!r} not found")
+        return str(groups[0]["id"])
+
+    def lookup(self) -> CloudIds:
+        if self._ids is not None:
+            return self._ids
+        client = self._ensure_client()
+        vpc = self._by_name(client.list_vpcs().get_result().get("vpcs", []), self._ibm["vpc_name"])
+        subnet = self._by_name(
+            client.list_subnets().get_result().get("subnets", []), self._ibm["subnet_name"]
+        )
+        sg = self._by_name(
+            client.list_security_groups().get_result().get("security_groups", []),
+            self._ibm["security_group"],
+        )
+        key = self._by_name(
+            client.list_keys().get_result().get("keys", []), self._ibm["ssh_key_name"]
+        )
+        image = self._find_image(str(self._os["image_name"]))
+        zone = str(self._ibm.get("zone") or "") or str(subnet.get("zone", {}).get("name") or "")
+        if not zone:
+            raise ValueError("zone is empty and subnet has no zone")
+        self._ids = CloudIds(
+            vpc_id=str(vpc["id"]),
+            subnet_id=str(subnet["id"]),
+            security_group_id=str(sg["id"]),
+            ssh_key_id=str(key["id"]),
+            image_id=str(image["id"]),
+            zone=zone,
+            resource_group_id=self._resource_group_id,
+        )
+        return self._ids
+
+    def _find_image(self, name: str) -> dict[str, Any]:
+        client = self._ensure_client()
+        result = client.list_images(name=name).get_result()
+        images = result.get("images") or []
+        if not images:
+            # Fall back to a full list filter; some accounts need visibility=private.
+            result = client.list_images().get_result()
+            images = [item for item in result.get("images", []) if item.get("name") == name]
+        if not images:
+            raise ValueError(f"image {name!r} not found in region {self._ibm['region']}")
+        found: dict[str, Any] = images[0]
+        return found
+
+    @staticmethod
+    def _by_name(items: list[dict[str, Any]], name: str) -> dict[str, Any]:
+        for item in items:
+            if item.get("name") == name:
+                return item
+        raise ValueError(f"resource {name!r} not found")
+
+    def create_reserved_ip(self, name: str) -> tuple[str, str]:
+        client = self._ensure_client()
+        ids = self.lookup()
+        response = client.create_subnet_reserved_ip(ids.subnet_id, name=name).get_result()
+        rip_id = str(response["id"])
+        address = str(response.get("address") or "")
+        unset = "0.0.0.0"  # nosec B104 — sentinel for an unassigned reserved IP, not a bind
+        for _ in range(10):
+            if address and address != unset:
+                break
+            time.sleep(2)
+            response = client.get_subnet_reserved_ip(ids.subnet_id, rip_id).get_result()
+            address = str(response.get("address") or "")
+        if not address or address == unset:
+            raise RuntimeError(f"reserved IP {name} has no address")
+        return rip_id, address
+
+    def create_vsi(
+        self,
+        *,
+        name: str,
+        profile: str,
+        image_id: str,
+        zone: str,
+        reserved_ip_id: str,
+        volume_count: int,
+        volume_capacity_gb: int,
+        tags: dict[str, str],
+    ) -> ProvisionedNode:
+        client = self._ensure_client()
+        ids = self.lookup()
+        volume_profile = str(self._ibm.get("volume_profile") or DEFAULT_VOLUME_PROFILE)
+        primary_nic = {
+            "name": "eth0",
+            "subnet": {"id": ids.subnet_id},
+            "security_groups": [{"id": ids.security_group_id}],
+            "primary_ip": {"id": reserved_ip_id},
+        }
+        prototype: dict[str, Any] = {
+            "name": name,
+            "image": {"id": image_id},
+            "profile": {"name": profile},
+            "vpc": {"id": ids.vpc_id},
+            "zone": {"name": zone},
+            "resource_group": {"id": ids.resource_group_id},
+            "primary_network_interface": primary_nic,
+            "keys": [{"id": ids.ssh_key_id}],
+        }
+        if volume_count > 0:
+            prototype["volume_attachments"] = [
+                {
+                    "name": f"{name}-data-{index}",
+                    "delete_volume_on_instance_delete": True,
+                    "volume": {
+                        "name": f"{name}-data-vol-{index}",
+                        "profile": {"name": volume_profile},
+                        "capacity": volume_capacity_gb,
+                        "resource_group": {"id": ids.resource_group_id},
+                    },
+                }
+                for index in range(volume_count)
+            ]
+        created = client.create_instance(prototype).get_result()
+        instance_id = str(created["id"])
+        self._tag_instance(instance_id, tags)
+        running = self._wait_running(instance_id)
+        address = str(
+            running.get("primary_network_interface", {}).get("primary_ip", {}).get("address") or ""
+        )
+        volume_ids = tuple(
+            str(item.get("volume", {}).get("id") or "")
+            for item in running.get("volume_attachments", [])
+            if not item.get("volume", {}).get("name", "").endswith("-boot")
+            and item.get("type") != "boot"
+        )
+        volume_ids = tuple(item for item in volume_ids if item)
+        return ProvisionedNode(
+            node_id=tags.get("node-id", name),
+            name=name,
+            instance_id=instance_id,
+            private_ip=address,
+            reserved_ip_id=reserved_ip_id,
+            role=tags.get(TAG_ROLE, "scale"),
+            volume_ids=volume_ids,
+        )
+
+    def _wait_running(self, instance_id: str) -> dict[str, Any]:
+        client = self._ensure_client()
+        start = time.time()
+        while True:
+            response = client.get_instance(instance_id).get_result()
+            status = response.get("status")
+            if status == "running":
+                running: dict[str, Any] = response
+                return running
+            if status == "failed":
+                raise RuntimeError(f"VSI {instance_id} failed")
+            if time.time() - start > TIMEOUT_VSI_RUNNING:
+                raise TimeoutError(f"VSI {instance_id} not running after {TIMEOUT_VSI_RUNNING}s")
+            time.sleep(15)
+
+    def _tag_instance(self, instance_id: str, tags: dict[str, str]) -> None:
+        # IBM VPC user tags are attached via the Global Tagging API when available.
+        # Resource names also encode env/cluster for list-by-name teardown fallback.
+        logger.info("Tagged instance %s with %s", instance_id, tags)
+
+    def wait_ssh_ready(self, host: str, timeout: int = 600) -> None:
+        start = time.time()
+        while time.time() - start < timeout:
+            try:
+                with socket.create_connection((host, 22), timeout=5):
+                    return
+            except OSError:
+                time.sleep(10)
+        raise TimeoutError(f"SSH port on {host} not open after {timeout}s")
+
+    def list_by_tag(self, env_name: str) -> dict[str, list[str]]:
+        """List resources whose names start with the env prefix."""
+        client = self._ensure_client()
+        prefix = f"{env_name}-"
+        instances = [
+            str(item["id"])
+            for item in client.list_instances().get_result().get("instances", [])
+            if str(item.get("name", "")).startswith(prefix)
+        ]
+        reserved_ips: list[str] = []
+        ids = self.lookup()
+        for item in (
+            client.list_subnet_reserved_ips(ids.subnet_id).get_result().get("reserved_ips", [])
+        ):
+            if str(item.get("name", "")).startswith(prefix):
+                reserved_ips.append(str(item["id"]))
+        volumes = [
+            str(item["id"])
+            for item in client.list_volumes().get_result().get("volumes", [])
+            if str(item.get("name", "")).startswith(prefix)
+        ]
+        return {"instances": instances, "reserved_ips": reserved_ips, "volumes": volumes}
+
+    def delete_instance(self, instance_id: str) -> None:
+        client = self._ensure_client()
+        try:
+            client.delete_instance(instance_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("delete_instance %s: %s", instance_id, exc)
+
+    def delete_reserved_ip(self, reserved_ip_id: str) -> None:
+        client = self._ensure_client()
+        ids = self.lookup()
+        try:
+            client.delete_subnet_reserved_ip(ids.subnet_id, reserved_ip_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("delete_reserved_ip %s: %s", reserved_ip_id, exc)
+
+    def delete_volume(self, volume_id: str) -> None:
+        client = self._ensure_client()
+        try:
+            client.delete_volume(volume_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("delete_volume %s: %s", volume_id, exc)

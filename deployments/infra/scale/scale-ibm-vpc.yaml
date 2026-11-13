@@ -1,0 +1,30 @@
+context:
+  clusters:
+    scale-1:
+      platform: scale
+      infra: ibm_cloud
+      infra_profile: qe_eu_scale
+      os_profile: rhel9-default
+      scale_profile: scale-6.0-toolkit
+      nodes:
+        - id: n1
+          instance_profile: bx2-8x32
+          roles: [admin, nsd, protocol]
+          failure_group: 1
+          data_volumes: { count: 1, capacity_gb: 100 }
+      filesystem:
+        name: scale_volume
+        mount: /ibm/scale_volume
+        data_replicas: 1
+        metadata_replicas: 1
+      services:
+        ces:
+          profile: ces-default
+          protocols: [nfs]
+          address_count: 1
+  clients:
+    client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      protocols: [nfs]

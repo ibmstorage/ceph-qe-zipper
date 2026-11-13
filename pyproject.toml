@@ -1,0 +1,86 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ceph-qe-zypper"
+version = "0.1.0"
+description = "Deploy IBM Storage Scale on IBM Cloud and test CES protocols"
+requires-python = ">=3.12"
+dependencies = [
+    "pyyaml>=6.0,<7.0",
+    "pytest>=8.0,<10.0",
+    "paramiko>=3.4.0,<4.0.0",
+    "ibm-vpc>=0.28.0,<1.0.0",
+    "ibm-cloud-sdk-core>=3.20.0,<4.0.0",
+    "ibm-platform-services>=0.59.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0,<10.0",
+    "pytest-mock>=3.12.0,<4.0.0",
+    "pytest-cov>=4.1.0,<6.0.0",
+    "ruff>=0.2.0,<1.0.0",
+    "black>=24.0.0,<27.0.0",
+    "isort>=5.13.0,<6.0.0",
+    "mypy>=1.8.0,<2.0.0",
+    "bandit[toml]>=1.7.0,<2.0.0",
+    "pre-commit>=3.6.0,<4.0.0",
+    "types-PyYAML>=6.0.12,<7.0.0",
+]
+
+[project.scripts]
+ceph-zypper = "cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["cli*", "framework*", "library*", "helpers*", "workflows*", "constants*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "C4", "UP"]
+ignore = ["E501", "B008", "C901"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"tests/**/*.py" = ["B011"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+extend-exclude = "/(\\.venv|work|build|dist)/"
+
+[tool.isort]
+profile = "black"
+line_length = 100
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_no_return = true
+check_untyped_defs = true
+files = ["cli", "framework", "library", "helpers", "workflows", "constants"]
+
+[tool.bandit]
+exclude_dirs = ["tests", "work", ".venv"]
+skips = ["B101"]
+
+[tool.coverage.run]
+source = ["library", "helpers", "workflows", "constants", "framework", "cli"]
+omit = ["*/tests/*", "*/__init__.py"]
+
+[tool.coverage.report]
+precision = 2
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+]

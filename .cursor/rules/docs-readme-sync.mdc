@@ -1,0 +1,14 @@
+# Docs sync
+
+When a public surface changes, update the matching README in the same change.
+
+| Area | README |
+|------|--------|
+| `configs/` | `configs/README.md` |
+| `deployments/` | `deployments/README.md` |
+| `framework/` | `framework/README.md` |
+| `library/` | `library/README.md` |
+| `workflows/` | `workflows/README.md` |
+| `tests/` | `tests/README.md` |
+| CLI or quickstart | root `README.md` |
+| Layers or `work/` layout | `MODULES.md` |

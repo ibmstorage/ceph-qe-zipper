@@ -1,0 +1,89 @@
+# ceph-qe-zypper
+
+Pytest-native framework to **deploy**, **test**, and **tear down** an IBM Storage Scale cluster on IBM Cloud, then exercise CES protocols (NFS and SMB in the first live suites).
+
+```bash
+# Dry-run (FakeCloudProvider + RecordingRunner — no IBM Cloud or SSH)
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name my-run \
+  --dry-run \
+  --installer-export nfs.lab.example:/export/scale
+
+# Live deploy from an installer already on this machine
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name my-run \
+  --installer-export /path/to/Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install
+
+# Or a folder. Pass --installer-filename when the folder holds more than one installer.
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name my-run \
+  --installer-source local \
+  --installer-export /path/to/scale-installers \
+  --installer-filename Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install
+
+ceph-zypper run-tests \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name my-run \
+  -m sanity
+
+ceph-zypper teardown \
+  --env-name my-run \
+  --level all
+```
+
+Live deploy: create tagged VSIs and reserved IPs → SSH OS prereqs → copy the installer onto the admin node (from this machine when the path is local, or from NFS/HTTP) → silent install → `spectrumscale` toolkit → write `work/context/<env>/run.yaml`. Teardown `--level all` deletes resources whose names start with the env prefix.
+
+## Checks
+
+Python 3.12. From a virtualenv:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+make install-dev
+make test-unit
+make check
+```
+
+`make check` runs pre-commit on the whole tree: YAML and JSON hygiene, black, isort, ruff, mypy, bandit, unit tests, and a load of every file under `deployments/`. Bandit failures fail the run. CI (`.github/workflows/ci.yml`) runs the same tools on pull requests.
+
+## What a context describes
+
+One cluster spec drives install. High availability is data on that spec, not a second code path.
+
+| Field | Role |
+|-------|------|
+| `nodes[].roles` | `quorum`, `manager`, `admin`, `nsd`, `protocol`, `gui` |
+| `nodes[].failure_group` | NSD failure group. Replica 2 needs two groups. |
+| `filesystem.data_replicas` | `1` or `2`. Value `2` also requires a secondary NSD server. |
+| `services.ces.protocols` | `nfs`, `smb`, `s3` |
+| `services.ces.address_count` | Must equal the number of protocol nodes |
+
+Shipped examples:
+
+- [`deployments/infra/scale/scale-ibm-vpc-ces.yaml`](deployments/infra/scale/scale-ibm-vpc-ces.yaml) — four nodes, three protocol nodes, GUI on `n4`, replicas 2
+- [`deployments/infra/scale/scale-ibm-vpc.yaml`](deployments/infra/scale/scale-ibm-vpc.yaml) — one protocol node, replica 1
+
+Profiles live in [`configs/configuration.yaml`](configs/configuration.yaml). Copy [`configs/credentials.yaml.example`](configs/credentials.yaml.example) to `configs/credentials.yaml` and set `accounts.ibm_qe.ibmcloud.api_key` from the ceph-qe-interop credentials file. The IBM Cloud VPC, subnet, security group, and SSH key in [`configs/configuration.yaml`](configs/configuration.yaml) are already the interop `qe_eu` lab. Put the Scale self-extracting installer on this machine and pass that file or its folder as `--installer-export`. An NFS share (`scale_installer.nfs_server`) or an HTTP URL still works when `--installer-source` is `nfs` or `http`. SSH as root uses the private key that matches the VPC key `ceph-qe-sa` (`ssh_private_key` in credentials, or `--ssh-private-key`).
+
+The shipped contexts install the pinned Developer Edition package (`scale-6.0-toolkit`). A dev or nightly build uses the same topology and a different profile:
+
+```bash
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name my-dev \
+  --scale-profile scale-6.0-dev \
+  --installer-export nfs.lab.example:/export/scale-dev \
+  --installer-filename Storage_Scale_Developer-6.0.2.0-dev.install
+```
+
+What Storage Scale is, which editions exist, and how clients consume a cluster is in [docs/storage-scale.md](docs/storage-scale.md).
+
+## Layout
+
+See [MODULES.md](MODULES.md) for import rules. Scale commands are methods on `library/scale`. An unknown verb raises `UnsupportedScaleCommand` before any SSH call. Workflows pass an argv list and never a shell string.
+
+Further reading: [docs/storage-scale.md](docs/storage-scale.md), [docs/high-level-architecture.md](docs/high-level-architecture.md), [docs/scale-install.md](docs/scale-install.md), [docs/inventory-and-teardown.md](docs/inventory-and-teardown.md), [docs/ces-protocols.md](docs/ces-protocols.md).

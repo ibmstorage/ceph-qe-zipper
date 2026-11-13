@@ -1,0 +1,14 @@
+# Library
+
+| Path | Role |
+|------|------|
+| `scale/spectrumscale.py` | Installation-toolkit verbs |
+| `scale/mm.py` | `mmgetcluster`, `mmces`, `mmnfs`, `mmuserauth` |
+| `os/prereqs.py` | Prerequisite package names for a kernel release |
+| `ibmcloud/provider.py` | `CloudProvider` protocol |
+| `ibmcloud/vpc_api.py` | Live IBM VPC create/delete (lazy SDK imports) |
+| `ibmcloud/fake.py` | In-memory provider for unit tests and `--dry-run` |
+
+Add a verb by adding a method that builds one argv list and a unit test that asserts that list. Do not add a method that accepts arbitrary flags.
+
+`UnsupportedScaleCommand` is raised for an unknown protocol, NSD usage, or mm action. `RecordingRunner` raises `TypeError` if the command is a string rather than an argv list.

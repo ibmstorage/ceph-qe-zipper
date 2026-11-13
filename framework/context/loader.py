@@ -1,0 +1,304 @@
+"""Load a deployment context and merge it with profiles."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from constants.defaults import NodeRole
+from framework.context.errors import ContextError
+from framework.context.installer import resolve_installer
+from framework.context.models import (
+    CesSpec,
+    ClientSpec,
+    ClusterSpec,
+    EnvContext,
+    FilesystemSpec,
+    NodeSpec,
+    VolumeSpec,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+_IBM_KEYS = ("region", "vpc_name", "subnet_name", "security_group", "ssh_key_name", "zone")
+_OS_KEYS = ("family", "package_manager", "major", "image_name")
+_SCALE_KEYS = (
+    "version",
+    "installer_source",
+    "cluster_name_suffix",
+    "volume_name",
+    "mount",
+)
+_INSTALLER_SOURCES = ("nfs", "http", "local")
+
+
+def configuration_path(path: str | Path | None = None) -> Path:
+    return Path(path) if path else ROOT / "configs" / "configuration.yaml"
+
+
+def load_env_context(
+    context_file: str | Path,
+    *,
+    env_name: str,
+    configuration: str | Path | None = None,
+    credentials: str | Path | None = None,
+    scale_profile: str = "",
+    installer_export: str = "",
+    installer_filename: str = "",
+    installer_source: str = "",
+) -> EnvContext:
+    """Merge context YAML with profiles. Missing credentials do not fail a release profile."""
+    context_path = Path(context_file)
+    raw_context = _read_yaml(context_path)
+    profiles = _read_yaml(configuration_path(configuration))
+    secrets = _load_credentials(credentials)
+    body = _mapping(raw_context.get("context"), "context")
+    clusters_raw = _mapping(body.get("clusters"), "context.clusters")
+    clients_raw = body.get("clients") or {}
+    if not isinstance(clients_raw, dict):
+        raise ContextError("context.clients must be a mapping")
+
+    clusters: dict[str, ClusterSpec] = {}
+    for cluster_id, raw in clusters_raw.items():
+        clusters[str(cluster_id)] = _cluster(
+            str(cluster_id),
+            _mapping(raw, cluster_id),
+            profiles,
+            secrets,
+            scale_profile_override=scale_profile,
+            installer_export=installer_export,
+            installer_filename=installer_filename,
+            installer_source=installer_source,
+        )
+    clients = {
+        str(client_id): _client(str(client_id), _mapping(raw, client_id), profiles)
+        for client_id, raw in clients_raw.items()
+    }
+    env = EnvContext(
+        env_name=env_name,
+        context_path=str(context_path),
+        clusters=clusters,
+        clients=clients,
+    )
+    env.validate()
+    return env
+
+
+def validate_shipped_configs(root: Path | None = None) -> None:
+    """Load every shipped deployment context. Used by pre-commit and CI."""
+    repo = root or ROOT
+    config = repo / "configs" / "configuration.yaml"
+    deploy_root = repo / "deployments"
+    contexts = sorted(deploy_root.glob("infra/scale/*.yaml"))
+    if not contexts:
+        raise ContextError(f"no deployment contexts under {deploy_root}")
+    for context in contexts:
+        load_env_context(context, env_name="shipped", configuration=config, credentials=None)
+
+
+def _cluster(
+    cluster_id: str,
+    raw: dict[str, Any],
+    profiles: dict[str, Any],
+    secrets: dict[str, Any],
+    *,
+    scale_profile_override: str = "",
+    installer_export: str = "",
+    installer_filename: str = "",
+    installer_source: str = "",
+) -> ClusterSpec:
+    infra_profile = _required_str(raw, "infra_profile", cluster_id)
+    os_profile = _required_str(raw, "os_profile", cluster_id)
+    scale_profile = scale_profile_override or _required_str(raw, "scale_profile", cluster_id)
+    ibm = _profile(profiles, "ibm_cloud", infra_profile, _IBM_KEYS)
+    os_cfg = _profile(profiles, "os", os_profile, _OS_KEYS)
+    scale = _profile(profiles, "scale", scale_profile, _SCALE_KEYS)
+    if scale["installer_source"] not in _INSTALLER_SOURCES:
+        raise ContextError(f"{scale_profile}: installer_source must be one of {_INSTALLER_SOURCES}")
+    installer = resolve_installer(
+        scale,
+        scale_profile,
+        secrets,
+        export_override=installer_export,
+        filename_override=installer_filename,
+        source_override=installer_source,
+    )
+    if os_cfg["package_manager"] not in ("dnf", "yum", "zypper"):
+        raise ContextError(f"{os_profile}: package_manager must be dnf, yum, or zypper")
+
+    services = _mapping(raw.get("services") or {}, f"{cluster_id}.services")
+    ces_raw = _mapping(services.get("ces") or {}, f"{cluster_id}.services.ces")
+    ces_profile_name = str(ces_raw.get("profile") or "")
+    if ces_profile_name:
+        _profile(profiles, "ces", ces_profile_name, ())
+    filesystem_raw = _mapping(raw.get("filesystem") or {}, f"{cluster_id}.filesystem")
+    nodes = tuple(
+        _node(item, cluster_id) for item in _list(raw.get("nodes"), f"{cluster_id}.nodes")
+    )
+    filesystem = FilesystemSpec(
+        name=str(filesystem_raw.get("name") or scale["volume_name"]),
+        mount=str(filesystem_raw.get("mount") or scale["mount"]),
+        data_replicas=int(filesystem_raw.get("data_replicas", 1)),
+        metadata_replicas=int(filesystem_raw.get("metadata_replicas", 1)),
+    )
+    protocols = tuple(str(item) for item in ces_raw.get("protocols") or ())
+    if "address_count" in ces_raw:
+        address_count = int(ces_raw["address_count"])
+    else:
+        address_count = 0
+    ces = CesSpec(
+        protocols=protocols,
+        address_count=address_count,
+        profile=ces_profile_name,
+    )
+    return ClusterSpec(
+        cluster_id=cluster_id,
+        nodes=nodes,
+        filesystem=filesystem,
+        ces=ces,
+        infra_profile=infra_profile,
+        os_profile=os_profile,
+        scale_profile=scale_profile,
+        installer=installer,
+        cluster_name=str(raw.get("cluster_name") or ""),
+        cluster_name_suffix=str(scale["cluster_name_suffix"]),
+        platform=str(raw.get("platform") or "scale"),
+        infra=str(raw.get("infra") or "ibm_cloud"),
+        resolved={
+            "ibm_cloud": ibm,
+            "os": os_cfg,
+            "scale": scale,
+            "credentials": bool(secrets),
+            "api_key": _ibm_api_key(secrets, ibm),
+            "ssh_private_key": _ssh_private_key(secrets),
+        },
+    )
+
+
+def _node(raw: object, cluster_id: str) -> NodeSpec:
+    item = _mapping(raw, f"{cluster_id}.nodes[]")
+    node_id = _required_str(item, "id", cluster_id)
+    try:
+        roles = tuple(
+            NodeRole(str(role)) for role in _list(item.get("roles") or [], f"{node_id}.roles")
+        )
+    except ValueError as exc:
+        raise ContextError(f"{node_id}: unknown role ({exc})") from exc
+    volumes_raw = _mapping(item.get("data_volumes") or {}, f"{node_id}.data_volumes")
+    count = int(volumes_raw.get("count", 0))
+    capacity = int(volumes_raw.get("capacity_gb", 0))
+    if count and capacity < 1:
+        raise ContextError(f"{node_id}: data_volumes.capacity_gb must be >= 1")
+    volumes = tuple(VolumeSpec(capacity_gb=capacity) for _ in range(count))
+    return NodeSpec(
+        id=node_id,
+        roles=roles,
+        failure_group=int(item.get("failure_group", 1)),
+        volumes=volumes,
+        instance_profile=str(item.get("instance_profile") or ""),
+    )
+
+
+def _client(client_id: str, raw: dict[str, Any], profiles: dict[str, Any]) -> ClientSpec:
+    os_profile = _required_str(raw, "os_profile", client_id)
+    _profile(profiles, "os", os_profile, _OS_KEYS)
+    return ClientSpec(
+        client_id=client_id,
+        infra=str(raw.get("infra") or ""),
+        os_profile=os_profile,
+        count=int(raw.get("count", 0)),
+        protocols=tuple(str(item) for item in raw.get("protocols") or ()),
+    )
+
+
+def _profile(
+    profiles: dict[str, Any],
+    section: str,
+    name: str,
+    required: tuple[str, ...],
+) -> dict[str, Any]:
+    block = _mapping(profiles.get(section), f"profiles.{section}")
+    if name not in block:
+        raise ContextError(f"unknown {section} profile {name!r}")
+    selected = _mapping(block[name], f"{section}.{name}")
+    missing = [key for key in required if key not in selected]
+    if missing:
+        raise ContextError(f"{section}.{name} missing keys: {', '.join(missing)}")
+    return selected
+
+
+def load_ibm_runtime(
+    *,
+    configuration: str | Path | None = None,
+    credentials: str | Path | None = None,
+    infra_profile: str = "qe_eu_scale",
+    os_profile: str = "rhel9-default",
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Return (ibm_cloud, os, api_key) for teardown without a full context load."""
+    profiles = _read_yaml(configuration_path(configuration))
+    secrets = _load_credentials(credentials)
+    ibm = _profile(profiles, "ibm_cloud", infra_profile, _IBM_KEYS)
+    os_cfg = _profile(profiles, "os", os_profile, _OS_KEYS)
+    return ibm, os_cfg, _ibm_api_key(secrets, ibm)
+
+
+def _load_credentials(path: str | Path | None) -> dict[str, Any]:
+    if path is None:
+        candidate = ROOT / "configs" / "credentials.yaml"
+        if not candidate.is_file():
+            return {}
+        path = candidate
+    file_path = Path(path)
+    if not file_path.is_file():
+        return {}
+    loaded = _read_yaml(file_path)
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _ibm_api_key(secrets: dict[str, Any], ibm: dict[str, Any]) -> str:
+    profile = str(ibm.get("credential_profile") or "ibm_qe")
+    accounts = secrets.get("accounts")
+    if isinstance(accounts, dict):
+        account = accounts.get(profile)
+        if isinstance(account, dict):
+            cloud = account.get("ibmcloud")
+            if isinstance(cloud, dict) and cloud.get("api_key"):
+                return str(cloud["api_key"])
+    cloud = secrets.get("ibmcloud")
+    if isinstance(cloud, dict) and cloud.get("api_key"):
+        return str(cloud["api_key"])
+    return ""
+
+
+def _ssh_private_key(secrets: dict[str, Any]) -> str:
+    value = secrets.get("ssh_private_key")
+    return str(value) if value else ""
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ContextError(f"file not found: {path}")
+    with path.open(encoding="utf-8") as handle:
+        loaded = yaml.safe_load(handle)
+    return _mapping(loaded, str(path))
+
+
+def _mapping(value: object, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ContextError(f"{label} must be a mapping")
+    return value
+
+
+def _list(value: object, label: str) -> list[object]:
+    if not isinstance(value, list):
+        raise ContextError(f"{label} must be a list")
+    return value
+
+
+def _required_str(raw: dict[str, Any], key: str, label: str) -> str:
+    value = raw.get(key)
+    if not isinstance(value, str) or not value:
+        raise ContextError(f"{label}: {key} is required")
+    return value

@@ -1,0 +1,96 @@
+"""Documented mm* queries and CES administration. Script-only edits are not methods."""
+
+from __future__ import annotations
+
+from constants.defaults import PROTOCOLS
+from helpers.ssh import CommandRunner
+from library.scale.exceptions import UnsupportedScaleCommand
+
+
+def _invoke(runner: CommandRunner, host: str, argv: list[str], binary: str) -> str:
+    if not argv or argv[0] != binary:
+        raise UnsupportedScaleCommand(" ".join(argv))
+    return runner.run(host, argv)
+
+
+class MmGetCluster:
+    def __init__(self, runner: CommandRunner, host: str) -> None:
+        self._runner = runner
+        self._host = host
+
+    def query(self) -> str:
+        return _invoke(self._runner, self._host, ["mmgetcluster"], "mmgetcluster")
+
+
+class MmCes:
+    def __init__(self, runner: CommandRunner, host: str) -> None:
+        self._runner = runner
+        self._host = host
+
+    def service(self, action: str, protocol: str = "") -> str:
+        if action not in {"list", "enable", "disable"}:
+            raise UnsupportedScaleCommand(f"mmces service {action}")
+        argv = ["mmces", "service", action]
+        if action == "list":
+            if protocol:
+                raise UnsupportedScaleCommand("mmces service list takes no protocol")
+            return _invoke(self._runner, self._host, argv, "mmces")
+        if protocol not in PROTOCOLS:
+            raise UnsupportedScaleCommand(f"mmces service {action} {protocol}")
+        argv.append(protocol)
+        return _invoke(self._runner, self._host, argv, "mmces")
+
+
+class MmNfs:
+    def __init__(self, runner: CommandRunner, host: str) -> None:
+        self._runner = runner
+        self._host = host
+
+    def export(self, action: str, path: str = "", client_spec: str = "") -> str:
+        if action not in {"list", "add", "remove"}:
+            raise UnsupportedScaleCommand(f"mmnfs export {action}")
+        argv = ["mmnfs", "export", action]
+        if action == "list":
+            if path or client_spec:
+                raise UnsupportedScaleCommand("mmnfs export list takes no path")
+            return _invoke(self._runner, self._host, argv, "mmnfs")
+        if not path.startswith("/"):
+            raise UnsupportedScaleCommand("mmnfs export add/remove requires an absolute path")
+        argv.append(path)
+        if action == "add" and client_spec:
+            argv.extend(["-c", client_spec])
+        return _invoke(self._runner, self._host, argv, "mmnfs")
+
+
+class MmUserAuth:
+    def __init__(self, runner: CommandRunner, host: str) -> None:
+        self._runner = runner
+        self._host = host
+
+    def service_list(self) -> str:
+        return _invoke(
+            self._runner,
+            self._host,
+            ["mmuserauth", "service", "list"],
+            "mmuserauth",
+        )
+
+    def service_create(self, *, data_access_method: str, auth_type: str) -> str:
+        if data_access_method != "file" or auth_type != "userdefined":
+            raise UnsupportedScaleCommand(
+                f"mmuserauth service create {data_access_method} {auth_type}"
+            )
+        return _invoke(
+            self._runner,
+            self._host,
+            [
+                "mmuserauth",
+                "service",
+                "create",
+                "--data-access-method",
+                "file",
+                "--type",
+                "userdefined",
+            ],
+            "mmuserauth",
+        )

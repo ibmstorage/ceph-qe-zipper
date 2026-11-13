@@ -1,0 +1,51 @@
+# IBM Cloud names match ceph-qe-interop profile ibm_cloud.profiles.qe_eu.
+# The API key stays in credentials.yaml (accounts.ibm_qe), same block as interop.
+# Zone is left empty: the subnet sn-ceph-integration-01 supplies it when VSIs are created.
+# RHEL guests boot from the custom image rhel-98-server-amd64-kvm (resource group qe, eu-de).
+# Interop does not define a Storage Scale installer path.
+
+ibm_cloud:
+  qe_eu_scale:
+    credential_profile: ibm_qe
+    region: eu-de
+    resource_group: qe-infra
+    vpc_name: vpc-ceph-integration
+    subnet_name: sn-ceph-integration-01
+    security_group: sg-ceph-integration
+    ssh_key_name: ceph-qe-sa
+    zone: ""
+
+os:
+  rhel9-default:
+    family: rhel
+    package_manager: dnf
+    major: 9
+    minor: 8
+    image_name: rhel-98-server-amd64-kvm
+    image_resource_group: qe
+    image_region: eu-de
+
+scale:
+  scale-6.0-toolkit:
+    version: "6.0.2"
+    edition: developer
+    build: release
+    installer_source: nfs
+    installer_export: ""
+    installer_filename: Storage_Scale_Developer-6.0.2.0-x86_64-Linux-install
+    cluster_name_suffix: _cluster
+    volume_name: scale_volume
+    mount: /ibm/scale_volume
+  scale-6.0-dev:
+    version: dev
+    edition: developer
+    build: dev
+    installer_source: nfs
+    installer_export: ""
+    installer_filename: ""
+    cluster_name_suffix: _cluster
+    volume_name: scale_volume
+    mount: /ibm/scale_volume
+
+ces:
+  ces-default: {}

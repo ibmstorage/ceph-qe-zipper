@@ -1,0 +1,43 @@
+# Module layout and import rules
+
+## Layers
+
+| Layer | Path | Role | May import |
+|-------|------|------|------------|
+| CLI | `cli/` | `ceph-zypper` | `framework/`, pytest |
+| Framework | `framework/` | Context, fixtures | `workflows/`, `library/`, `constants/` |
+| Workflows | `workflows/` | Toolkit steps over `ClusterSpec` | `library/`, `helpers/` |
+| Library | `library/` | Scale verbs, OS package lists, cloud tags | SDKs and helpers only |
+| Tests | `tests/` | Pytest | `framework/` fixtures and public helpers |
+
+## Do not
+
+- Import `framework/` from `library/`
+- Import `tests/` from `framework/`
+- Put IBM Cloud API calls in `framework/context/`
+- Build Scale commands as shell strings
+- Treat a `state.json` file as the teardown inventory
+
+## Where to add code
+
+| Task | Location |
+|------|----------|
+| New documented `spectrumscale` or `mm*` verb | `library/scale/` plus a unit test for the argv |
+| New install step | `workflows/scale/` taking a `ClusterSpec` |
+| New profile | `configs/configuration.yaml` and `configs/README.md` |
+| New environment | `deployments/infra/scale/*.yaml` and `deployments/README.md` |
+| Live test | `tests/sanity/` or `tests/protocols/` |
+| Fixture | `framework/fixtures/` |
+
+## Work directory
+
+Cloud resources are found by name prefix `{env-name}-` and tags `zypper-env`, `zypper-cluster`, and `zypper-role`. The run manifest is a hint for tests, not the teardown inventory.
+
+```text
+work/context/{env-name}/
+├── run.yaml
+├── logs/
+└── artifacts/
+```
+
+`ceph-zypper deploy` writes `run.yaml` after provision and toolkit. `ceph-zypper teardown --level all` deletes IBM resources by env name prefix.

@@ -1,0 +1,31 @@
+# Scale install sequence
+
+The installer is the IBM Storage Scale self-extracting package, run with `--silent`. A release profile names that file. A dev profile uses the same command and a location you pass in for the build under test. See [storage-scale.md](storage-scale.md) for editions and for the deploy command. The Ansible toolkit under `/usr/lpp/mmfs/*/ansible-toolkit` is then placed on `PATH`. A second Ansible is not installed with pip.
+
+Deploy order:
+
+1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs, data volumes, CES pool addresses
+2. `workflows/scale/bootstrap.py` — OS prereqs on every node, peer SSH from admin, then the silent installer. `installer_source: local` uploads a file or the chosen file from a folder on the machine running `ceph-zypper`. NFS mounts an export on the admin node. HTTP uses `curl`. A later source will pull a `tar.gz` from COS.
+3. `workflows/scale/toolkit.py` — installation-toolkit verbs below
+4. `framework/context/run_manifest.py` — write `work/context/<env>/run.yaml`
+
+`workflows/scale/toolkit.py` calls these verbs, in order, after endpoints exist:
+
+1. `spectrumscale setup -s <admin private ip> --storesecret`
+2. `spectrumscale node add` once per node, with role flags from the spec
+3. `spectrumscale config protocols -e <comma-separated CES addresses>`
+4. `spectrumscale config gpfs -c <cluster name>`
+5. `spectrumscale nsd add -p <primary> -s <secondary> -u dataAndMetadata -fs <fs> -fg <group> <device>`
+6. `spectrumscale config protocols -f <fs> -m <mount>`
+7. `spectrumscale enable` for each configured protocol (`nfs`, `smb`, `s3`)
+8. `spectrumscale callhome disable`
+9. `spectrumscale config perfmon -r on`
+10. `spectrumscale install --precheck` then `spectrumscale install`
+11. `spectrumscale deploy --precheck` then `spectrumscale deploy`
+12. `nsd list`, `filesystem list`, `config gpfs --list`, `mmgetcluster`
+
+Replica counts are checked in the context loader. A value of 2 requires two failure groups and a secondary NSD. The library does not send an undocumented replica flag.
+
+These steps are not part of the sequence: CES address discovery by ping, a `cesip1` hosts alias, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
+
+OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node.

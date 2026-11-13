@@ -1,0 +1,5 @@
+# Module boundaries
+
+Keep the import direction in MODULES.md: cli to framework to workflows to library.
+
+Do not import the framework from library. Do not add a shell-string Scale command. Do not store teardown inventory only in a JSON file.

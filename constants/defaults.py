@@ -1,0 +1,41 @@
+"""Timeouts and volume defaults for IBM Cloud VSIs."""
+
+from __future__ import annotations
+
+import enum
+
+TAG_ENV = "zypper-env"
+TAG_CLUSTER = "zypper-cluster"
+TAG_ROLE = "zypper-role"
+
+TEARDOWN_LEVELS = ("ces", "scale", "all")
+
+PROTOCOLS = ("nfs", "smb", "s3")
+
+NSD_USAGES = ("dataAndMetadata", "dataOnly", "metadataOnly")
+
+DEFAULT_VOLUME_PROFILE = "10iops-tier"
+TIMEOUT_VSI_RUNNING = 900
+TIMEOUT_SSH = 600
+SSH_POLL_INTERVAL = 10
+
+
+class NodeRole(enum.StrEnum):
+    """Installation-toolkit node roles. Flags are applied in this order."""
+
+    QUORUM = "quorum"
+    MANAGER = "manager"
+    ADMIN = "admin"
+    NSD = "nsd"
+    PROTOCOL = "protocol"
+    GUI = "gui"
+
+
+ROLE_FLAGS: tuple[tuple[NodeRole, str], ...] = (
+    (NodeRole.QUORUM, "--quorum"),
+    (NodeRole.MANAGER, "--manager"),
+    (NodeRole.ADMIN, "-a"),
+    (NodeRole.NSD, "-n"),
+    (NodeRole.PROTOCOL, "-p"),
+    (NodeRole.GUI, "-g"),
+)

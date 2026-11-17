@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from helpers.parallel import run_parallel
 from helpers.ssh import CommandRunner
 
 logger = logging.getLogger(__name__)
@@ -94,47 +95,58 @@ def inject_authorized_keys(
     """Append public key lines to /root/.ssh/authorized_keys on each host."""
     if not public_keys:
         return
-    if not hosts:
+    targets = [host for host in hosts if host]
+    if not targets:
         return
-    for host in hosts:
-        if not host:
-            continue
-        logger.info("Installing %s local SSH public key(s) on %s", len(public_keys), host)
+    run_parallel(
+        targets,
+        lambda host: _inject_one_host(host, public_keys, runner),
+        label=lambda host: host,
+        what="Local SSH authorized_keys inject",
+    )
+
+
+def _inject_one_host(
+    host: str,
+    public_keys: Sequence[str],
+    runner: CommandRunner,
+) -> None:
+    logger.info("Installing %s local SSH public key(s) on %s", len(public_keys), host)
+    runner.run(
+        host,
+        [
+            "bash",
+            "-lc",
+            "install -d -m 700 /root/.ssh && "
+            "touch /root/.ssh/authorized_keys && "
+            "chmod 600 /root/.ssh/authorized_keys",
+        ],
+    )
+    runner.run(host, ["mkdir", "-p", "/root/.ceph-zypper"])
+    for index, line in enumerate(public_keys):
+        remote = f"/root/.ceph-zypper/ak-{index}.pub"
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".pub",
+            delete=False,
+        ) as handle:
+            handle.write(line + "\n")
+            local = handle.name
+        try:
+            runner.put(host, local, remote)
+        finally:
+            Path(local).unlink(missing_ok=True)
         runner.run(
             host,
             [
                 "bash",
                 "-lc",
-                "install -d -m 700 /root/.ssh && "
-                "touch /root/.ssh/authorized_keys && "
-                "chmod 600 /root/.ssh/authorized_keys",
+                (
+                    f"KEY=$(cat {remote}) && "
+                    'grep -qxF "$KEY" /root/.ssh/authorized_keys || '
+                    f"cat {remote} >> /root/.ssh/authorized_keys && "
+                    f"rm -f {remote}"
+                ),
             ],
         )
-        runner.run(host, ["mkdir", "-p", "/root/.ceph-zypper"])
-        for index, line in enumerate(public_keys):
-            remote = f"/root/.ceph-zypper/ak-{index}.pub"
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                suffix=".pub",
-                delete=False,
-            ) as handle:
-                handle.write(line + "\n")
-                local = handle.name
-            try:
-                runner.put(host, local, remote)
-            finally:
-                Path(local).unlink(missing_ok=True)
-            runner.run(
-                host,
-                [
-                    "bash",
-                    "-lc",
-                    (
-                        f"KEY=$(cat {remote}) && "
-                        'grep -qxF "$KEY" /root/.ssh/authorized_keys || '
-                        f"cat {remote} >> /root/.ssh/authorized_keys && "
-                        f"rm -f {remote}"
-                    ),
-                ],
-            )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from framework.context.models import ClusterSpec
+from helpers.parallel import run_parallel
 from helpers.retry import retry
 from helpers.ssh import CommandRunner
 from library.os.subscription import RhsmSpec, attach_argv, enable_repos_argv, register_argv
@@ -28,8 +29,12 @@ def ensure_subscription(spec: ClusterSpec, runner: CommandRunner) -> None:
             f"are incomplete ({exc}). Set rhel_subscription in credentials.yaml."
         ) from exc
     hosts = [(node.name, node.private_ip) for node in spec.nodes if node.private_ip]
-    for name, host in hosts:
-        _ensure_host(name, host, runner, rhsm)
+    run_parallel(
+        hosts,
+        lambda item: _ensure_host(item[0], item[1], runner, rhsm),
+        label=lambda item: item[0],
+        what="RHSM registration",
+    )
 
 
 def _rhsm_from_spec(spec: ClusterSpec) -> RhsmSpec | None:

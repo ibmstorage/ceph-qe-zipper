@@ -1,13 +1,16 @@
 # Scale install sequence
 
-The installer is the IBM Storage Scale self-extracting package, run with `--silent`. A release profile names that file. A dev profile uses the same command and a location you pass in for the build under test. See [storage-scale.md](storage-scale.md) for editions and for the deploy command. The Ansible toolkit under `/usr/lpp/mmfs/*/ansible-toolkit` is then placed on `PATH`. A second Ansible is not installed with pip.
+The installer is the IBM Storage Scale self-extracting package, run with `--silent`. A release profile names that file. A dev profile uses the same command and a location you pass in for the build under test. See [storage-scale.md](storage-scale.md) for editions and for the deploy command.
 
-Deploy order:
+Each SSH session is independent: a `PATH` export does **not** carry to the next CLI call. After silent install, `library.scale.paths.resolve_spectrumscale` finds the absolute toolkit binary (for example `/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale`) and every `spectrumscale` argv uses that path. `mmgetcluster` similarly prefers `/usr/lpp/mmfs/bin/mmgetcluster`.
+
+Deploy order (maps to Install_IBM_Scale.md):
 
 1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs, data volumes, CES pool addresses
-2. `workflows/scale/bootstrap.py` — OS prereqs on every node, peer SSH from admin, then the silent installer. `installer_source: local` uploads a file or the chosen file from a folder on the machine running `ceph-zypper`. NFS mounts an export on the admin node. HTTP uses `curl`. A later source will pull a `tar.gz` from COS.
-3. `workflows/scale/toolkit.py` — installation-toolkit verbs below
-4. `framework/context/run_manifest.py` — write `work/context/<env>/run.yaml`
+2. `workflows/scale/bootstrap.py` `prepare_nodes` — **step 3** OS prereqs on every node + peer SSH from admin
+3. `workflows/scale/bootstrap.py` `stage_installer` — **step 4** silent installer on admin, then resolve toolkit path
+4. `workflows/scale/toolkit.py` — **step 5+** installation-toolkit verbs below (absolute binary, no PATH)
+5. `framework/context/run_manifest.py` — write `work/context/<env>/run.yaml`
 
 `workflows/scale/toolkit.py` calls these verbs, in order, after endpoints exist:
 
@@ -28,7 +31,7 @@ Replica counts are checked in the context loader. A value of 2 requires two fail
 
 These steps are not part of the sequence: CES address discovery by ping, a `cesip1` hosts alias, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
 
-OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node.
+OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node in parallel (same for RHSM register and admin peer SSH setup). VSI create was already parallel.
 
 RHEL BYOL custom images often have no files under `/etc/yum.repos.d`. When `os.*.subscription.enabled` is true, `workflows/scale/subscription.py` runs `subscription-manager register` (activation key preferred, or username/password) and `subscription-manager repos --enable …` on each Scale node **before** `dnf`. Register, attach, and repo enable each retry a few times; then the workflow checks `subscription-manager identity` and `repos --list-enabled`. Put secrets in `credentials.yaml` under `rhel_subscription`. If `subscription.repos` is omitted, repo ids are loaded from `configs/os/rhel-<major>.yaml` (override with `release:` on the OS profile).
 

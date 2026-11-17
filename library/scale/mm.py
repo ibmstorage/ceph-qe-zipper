@@ -14,12 +14,19 @@ def _invoke(runner: CommandRunner, host: str, argv: list[str], binary: str) -> s
 
 
 class MmGetCluster:
-    def __init__(self, runner: CommandRunner, host: str) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner,
+        host: str,
+        *,
+        binary: str = "mmgetcluster",
+    ) -> None:
         self._runner = runner
         self._host = host
+        self._binary = binary or "mmgetcluster"
 
     def query(self) -> str:
-        return _invoke(self._runner, self._host, ["mmgetcluster"], "mmgetcluster")
+        return _invoke(self._runner, self._host, [self._binary], self._binary)
 
 
 class MmCes:

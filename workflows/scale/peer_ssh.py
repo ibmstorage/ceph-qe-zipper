@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from framework.context.models import ClusterSpec, NodeSpec
+from helpers.parallel import run_parallel
 from helpers.ssh import CommandRunner
 
 logger = logging.getLogger(__name__)
@@ -37,17 +38,36 @@ def ensure_admin_ssh(spec: ClusterSpec, runner: CommandRunner) -> None:
     hosts_ensure = " && ".join(
         f"grep -qxF '{entry}' /etc/hosts || echo '{entry}' >> /etc/hosts" for entry in host_entries
     )
-    for node in peers:
-        _install_pubkey(node.private_ip, pubkey, runner)
-        if hosts_ensure:
-            runner.run(
-                node.private_ip,
-                ["bash", "-lc", f"touch /etc/hosts && {hosts_ensure}"],
-            )
+    run_parallel(
+        peers,
+        lambda node: _prepare_peer(node, pubkey, hosts_ensure, runner),
+        label=lambda node: node.name,
+        what="Admin pubkey and /etc/hosts",
+    )
 
     _seed_known_hosts(admin.private_ip, peers, runner)
-    _verify_admin_to_peers(admin, peers, runner)
+    targets = _verify_targets(admin, peers)
+    run_parallel(
+        targets,
+        lambda item: _verify_one(admin.private_ip, item[0], item[1], runner),
+        label=lambda item: f"{item[0]} via {item[1]}",
+        what="Admin SSH verify",
+    )
     logger.info("Admin SSH ready from %s to all Scale peers", admin.name)
+
+
+def _prepare_peer(
+    node: NodeSpec,
+    pubkey: str,
+    hosts_ensure: str,
+    runner: CommandRunner,
+) -> None:
+    _install_pubkey(node.private_ip, pubkey, runner)
+    if hosts_ensure:
+        runner.run(
+            node.private_ip,
+            ["bash", "-lc", f"touch /etc/hosts && {hosts_ensure}"],
+        )
 
 
 def _ensure_admin_key(admin_ip: str, admin_name: str, runner: CommandRunner) -> None:
@@ -103,30 +123,38 @@ def _seed_known_hosts(
     )
 
 
-def _verify_admin_to_peers(
+def _verify_targets(
     admin: NodeSpec,
     peers: list[NodeSpec],
-    runner: CommandRunner,
-) -> None:
+) -> list[tuple[str, str]]:
+    targets: list[tuple[str, str]] = []
     for node in peers:
         if node.id == admin.id:
             continue
-        targets = [node.private_ip]
+        targets.append((node.name, node.private_ip))
         if node.name and node.name != node.private_ip:
-            targets.append(node.name)
-        for target in targets:
-            logger.info("Verifying admin SSH to %s (%s)", node.name, target)
-            runner.run(
-                admin.private_ip,
-                [
-                    "ssh",
-                    "-o",
-                    "BatchMode=yes",
-                    "-o",
-                    "ConnectTimeout=15",
-                    "-o",
-                    "StrictHostKeyChecking=accept-new",
-                    f"root@{target}",
-                    "true",
-                ],
-            )
+            targets.append((node.name, node.name))
+    return targets
+
+
+def _verify_one(
+    admin_ip: str,
+    peer_name: str,
+    target: str,
+    runner: CommandRunner,
+) -> None:
+    logger.info("Verifying admin SSH to %s (%s)", peer_name, target)
+    runner.run(
+        admin_ip,
+        [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=15",
+            "-o",
+            "StrictHostKeyChecking=accept-new",
+            f"root@{target}",
+            "true",
+        ],
+    )

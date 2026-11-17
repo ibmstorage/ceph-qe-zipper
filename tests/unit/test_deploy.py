@@ -65,7 +65,7 @@ def test_deploy_environment_dry_path(tmp_path: Path) -> None:
         dry_run=True,
     )
     assert manifest.is_file()
-    assert any(call[1][:1] == ["spectrumscale"] for call in runner.calls)
+    assert any(call[1] and str(call[1][0]).endswith("spectrumscale") for call in runner.calls)
     teardown_environment("full", level="all", provider=cloud)
     assert not cloud.instances
 

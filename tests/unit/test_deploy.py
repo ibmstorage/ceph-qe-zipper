@@ -8,6 +8,7 @@ from framework.context.loader import ROOT, load_env_context
 from framework.platforms.scale.deployer import deploy_environment, teardown_environment
 from helpers.ssh import RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
+from tests.unit.support import write_test_credentials
 from workflows.infra.ibm_cloud.provision import apply_endpoints, provision_cluster
 from workflows.infra.ibm_cloud.teardown import teardown_infra
 from workflows.scale.bootstrap import stage_installer
@@ -51,6 +52,7 @@ def test_deploy_environment_dry_path(tmp_path: Path) -> None:
     env = load_env_context(
         HA,
         env_name="full",
+        credentials=write_test_credentials(tmp_path),
         installer_export="nfs.lab.example:/export/scale",
     )
     cloud = FakeCloudProvider()

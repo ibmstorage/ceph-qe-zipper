@@ -24,6 +24,7 @@ class RecordingRunner:
     def __init__(self) -> None:
         self.calls: list[tuple[str, list[str]]] = []
         self.uploads: list[tuple[str, str, str]] = []
+        self._rhsm_registered: set[str] = set()
 
     def run(self, host: str, argv: list[str]) -> str:
         if (
@@ -39,6 +40,21 @@ class RecordingRunner:
             return "5.14.0-570.el9"
         if argv == ["cat", "/root/.ssh/id_rsa.pub"]:
             return "ssh-rsa AAAATEST unit@test"
+        if argv[:2] == ["subscription-manager", "register"]:
+            self._rhsm_registered.add(host)
+            return "The system has been registered\n"
+        if argv[:2] == ["subscription-manager", "identity"]:
+            if host in self._rhsm_registered:
+                return "system identity: unit-test\n"
+            raise RuntimeError("This system is not yet registered.")
+        if argv[:3] == ["subscription-manager", "repos", "--list-enabled"]:
+            return (
+                "Repo ID: rhel-9-for-x86_64-baseos-rpms\n"
+                "Repo ID: rhel-9-for-x86_64-appstream-rpms\n"
+                "Repo ID: codeready-builder-for-rhel-9-x86_64-rpms\n"
+            )
+        if len(argv) >= 3 and argv[0] == "bash" and "yum.repos.d" in argv[2]:
+            return "/etc/yum.repos.d/redhat.repo\n"
         return ""
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:

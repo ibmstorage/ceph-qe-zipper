@@ -9,6 +9,7 @@ from framework.context.loader import ROOT, load_env_context
 from framework.platforms.scale.deployer import deploy_environment
 from helpers.ssh import RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
+from tests.unit.support import write_test_credentials
 from workflows.infra.ibm_cloud.provision import provision_cluster
 
 HA = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
@@ -28,6 +29,7 @@ def test_fresh_deploy_deletes_then_recreates(tmp_path: Path) -> None:
     env = load_env_context(
         HA,
         env_name="fresh",
+        credentials=write_test_credentials(tmp_path),
         installer_export="nfs.lab.example:/export/scale",
     )
     cloud = FakeCloudProvider()

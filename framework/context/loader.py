@@ -20,6 +20,8 @@ from framework.context.models import (
     VolumeSpec,
 )
 from library.ibmcloud.ssh_keys import ibm_ssh_key_names
+from library.os.releases import subscription_repos_for_os
+from library.os.subscription import RhsmSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -179,6 +181,7 @@ def _cluster(
             "api_key": _ibm_api_key(secrets, ibm),
             "ssh_private_key": _ssh_private_key(secrets),
             "ssh_authorized_keys": _ssh_authorized_keys(secrets),
+            "rhsm": _resolve_rhsm(os_cfg, os_profile, secrets),
         },
     )
 
@@ -295,6 +298,46 @@ def _ssh_authorized_keys(secrets: dict[str, Any]) -> list[str]:
     if isinstance(value, list):
         return [str(item) for item in value if str(item).strip()]
     raise ContextError("ssh_authorized_keys must be a string or list of paths")
+
+
+def _resolve_rhsm(
+    os_cfg: dict[str, Any],
+    os_profile: str,
+    secrets: dict[str, Any],
+) -> RhsmSpec:
+    """Merge os.subscription with credentials rhel_subscription."""
+    block = os_cfg.get("subscription")
+    if block is None:
+        return RhsmSpec(enabled=False)
+    if not isinstance(block, dict):
+        raise ContextError(f"{os_profile}: subscription must be a mapping")
+    enabled = bool(block.get("enabled", False))
+    repos_raw = block.get("repos")
+    if repos_raw is None and enabled:
+        try:
+            repos = subscription_repos_for_os(os_cfg)
+        except (TypeError, ValueError, FileNotFoundError) as exc:
+            raise ContextError(
+                f"{os_profile}: cannot resolve RHSM repos from configs/os "
+                f"(set subscription.repos, release:, or major): {exc}"
+            ) from exc
+    elif repos_raw is None:
+        repos = ()
+    elif isinstance(repos_raw, list):
+        repos = tuple(str(item) for item in repos_raw if str(item).strip())
+    else:
+        raise ContextError(f"{os_profile}: subscription.repos must be a list")
+    creds = secrets.get("rhel_subscription")
+    creds_map = creds if isinstance(creds, dict) else {}
+    return RhsmSpec(
+        enabled=enabled,
+        org_id=str(creds_map.get("org_id") or block.get("org_id") or ""),
+        activation_key=str(creds_map.get("activation_key") or ""),
+        username=str(creds_map.get("username") or ""),
+        password=str(creds_map.get("password") or ""),
+        repos=repos,
+        auto_attach=bool(block.get("auto_attach", True)),
+    )
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:

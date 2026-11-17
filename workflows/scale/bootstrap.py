@@ -8,19 +8,36 @@ from framework.context.installer import InstallerSpec, local_installer_file
 from framework.context.models import ClusterSpec
 from helpers.ssh import CommandRunner
 from library.os.prereqs import prereq_packages
+from workflows.scale.peer_ssh import ensure_admin_ssh
+from workflows.scale.subscription import ensure_subscription
 
 logger = logging.getLogger(__name__)
 
 
 def prepare_nodes(spec: ClusterSpec, runner: CommandRunner) -> None:
     """Install prerequisites on every Scale node and open passwordless SSH from admin."""
+    ensure_subscription(spec, runner)
     admin = spec.admin_node()
     kernel = runner.run(admin.private_ip, ["uname", "-r"]).strip()
     packages = list(prereq_packages(kernel))
     for node in spec.nodes:
         logger.info("Installing Scale prerequisites on %s", node.name)
-        runner.run(node.private_ip, ["dnf", "install", "-y", "nfs-utils", *packages])
-    _ensure_peer_ssh(spec, runner)
+        try:
+            runner.run(node.private_ip, ["dnf", "install", "-y", "nfs-utils", *packages])
+        except RuntimeError as exc:
+            message = str(exc)
+            if (
+                "no enabled repositories" in message.lower()
+                or "There are no enabled repositories" in message
+            ):
+                raise RuntimeError(
+                    f"{node.name}: dnf has no enabled repositories. "
+                    "For RHEL BYOL images set os.subscription.enabled: true and "
+                    "credentials rhel_subscription (username+password or "
+                    "org_id+activation_key), then redeploy."
+                ) from exc
+            raise
+    ensure_admin_ssh(spec, runner)
 
 
 def stage_installer(spec: ClusterSpec, runner: CommandRunner) -> None:
@@ -81,31 +98,6 @@ def stage_installer(spec: ClusterSpec, runner: CommandRunner) -> None:
             ),
         ],
     )
-
-
-def _ensure_peer_ssh(spec: ClusterSpec, runner: CommandRunner) -> None:
-    admin = spec.admin_node()
-    runner.run(
-        admin.private_ip,
-        [
-            "bash",
-            "-lc",
-            "test -f /root/.ssh/id_rsa || ssh-keygen -t rsa -N '' -f /root/.ssh/id_rsa",
-        ],
-    )
-    pubkey = runner.run(admin.private_ip, ["cat", "/root/.ssh/id_rsa.pub"]).strip()
-    for node in spec.nodes:
-        if node.id == admin.id:
-            continue
-        runner.run(
-            node.private_ip,
-            [
-                "bash",
-                "-lc",
-                f"mkdir -p /root/.ssh && grep -qxF '{pubkey}' /root/.ssh/authorized_keys "
-                f"|| echo '{pubkey}' >> /root/.ssh/authorized_keys",
-            ],
-        )
 
 
 def _require_location(package: InstallerSpec) -> None:

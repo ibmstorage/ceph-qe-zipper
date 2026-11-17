@@ -1,0 +1,10 @@
+# Shared defaults for any os profile with major 10 (or release: rhel-10).
+# Add an os.* profile in configuration.yaml that sets major: 10 and the VPC image.
+id: rhel-10
+family: rhel
+major: 10
+subscription:
+  repos:
+    - rhel-10-for-x86_64-baseos-rpms
+    - rhel-10-for-x86_64-appstream-rpms
+    - codeready-builder-for-rhel-10-x86_64-rpms

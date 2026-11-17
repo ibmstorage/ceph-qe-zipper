@@ -20,15 +20,25 @@ from pathlib import Path
 from framework.context.models import ClusterSpec, NodeSpec
 from helpers.parallel import run_parallel
 from helpers.ssh import CommandRunner
+from workflows.scale.hosts import ces_host_lines
 
 logger = logging.getLogger(__name__)
 
 
 def ensure_mesh_ssh_for_cluster(spec: ClusterSpec, runner: CommandRunner) -> None:
-    """Ensure mesh SSH for every Scale node in ``spec`` (key donor = admin node)."""
+    """Ensure mesh SSH for every Scale node in ``spec`` (key donor = admin node).
+
+    Also installs CES pool addresses into ``/etc/hosts`` so ``mmces address add``
+    can resolve export IPs during ``spectrumscale deploy``.
+    """
     admin = spec.admin_node()
     nodes = [node for node in spec.nodes if node.private_ip]
-    ensure_mesh_ssh(nodes, runner, key_donor=admin)
+    ensure_mesh_ssh(
+        nodes,
+        runner,
+        key_donor=admin,
+        extra_hosts_entries=ces_host_lines(spec.ces.addresses),
+    )
 
 
 def ensure_admin_ssh(spec: ClusterSpec, runner: CommandRunner) -> None:
@@ -41,6 +51,7 @@ def ensure_mesh_ssh(
     runner: CommandRunner,
     *,
     key_donor: NodeSpec | None = None,
+    extra_hosts_entries: Sequence[str] = (),
 ) -> None:
     """
     Ensure full-mesh root SSH among ``nodes``.
@@ -48,6 +59,9 @@ def ensure_mesh_ssh(
     Call this after deploy, after fixing SSH, or after adding a node: pass the
     full membership list (existing + new). The shared key is taken from
     ``key_donor`` (default: first node with a private_ip).
+
+    ``extra_hosts_entries`` are additional ``/etc/hosts`` lines (for example CES
+    pool ``IP name`` rows) applied on every peer with the node list.
     """
     peers = [node for node in nodes if node.private_ip]
     if not peers:
@@ -79,6 +93,7 @@ def ensure_mesh_ssh(
     host_entries = [
         f"{node.private_ip} {node.name}" for node in peers if node.private_ip and node.name
     ]
+    host_entries.extend(str(entry).strip() for entry in extra_hosts_entries if str(entry).strip())
     hosts_ensure = " && ".join(
         f"grep -qxF '{entry}' /etc/hosts || echo '{entry}' >> /etc/hosts" for entry in host_entries
     )

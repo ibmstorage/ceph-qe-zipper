@@ -18,6 +18,7 @@ from library.ibmcloud.vpc_api import IbmVpcProvider
 from workflows.infra.ibm_cloud.provision import apply_endpoints, provision_cluster
 from workflows.infra.ibm_cloud.teardown import teardown_infra
 from workflows.scale.bootstrap import prepare_nodes, stage_installer
+from workflows.scale.hosts import ces_host_lines, ensure_host_lines
 from workflows.scale.toolkit import execute_toolkit
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,11 @@ def deploy_environment(
         hosts.extend(client.private_ip for client in provisioned.clients if client.private_ip)
         inject_authorized_keys(hosts, operator_keys, ssh)
     prepare_nodes(spec, ssh)
+    # Clients also need CES names resolvable when mounting by hostname (or debugging).
+    client_ips = [client.private_ip for client in provisioned.clients if client.private_ip]
+    ces_lines = ces_host_lines(spec.ces.addresses)
+    if client_ips and ces_lines:
+        ensure_host_lines(client_ips, ces_lines, ssh, what="Client CES /etc/hosts")
     stage_installer(spec, ssh)
     execute_toolkit(spec, ssh)
 

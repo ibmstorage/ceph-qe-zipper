@@ -29,7 +29,9 @@ Deploy order (maps to Install_IBM_Scale.md):
 
 Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count. The library does not send an undocumented replica flag.
 
-These steps are not part of the sequence: CES address discovery by ping, a `cesip1` hosts alias, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
+CES pool addresses from provision are written into `/etc/hosts` on every Scale node (as `ces-ip-1`, `ces-ip-2`, …) during mesh SSH setup, and on client VSIs after provision. That lets `mmces address add` resolve export IPs during `spectrumscale deploy` and lets clients resolve the same names for mounts.
+
+These steps are not part of the sequence: CES address discovery by ping, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
 
 OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node in parallel (same for RHSM register and admin peer SSH setup). VSI create was already parallel.
 

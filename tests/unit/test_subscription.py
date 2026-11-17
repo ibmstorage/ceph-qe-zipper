@@ -158,9 +158,18 @@ def test_ensure_mesh_ssh_is_callable_standalone(tmp_path: Path) -> None:
     for index, node in enumerate(spec.nodes):
         node.private_ip = f"10.0.0.{30 + index}"
         node.hostname = f"peer-{node.id}"
+    spec.ces.addresses = ("192.0.2.10", "192.0.2.11", "192.0.2.12")
     runner = RecordingRunner()
     ensure_mesh_ssh_for_cluster(spec, runner)
     assert any(call[1][:1] == ["ssh"] and "BatchMode=yes" in call[1] for call in runner.calls)
+    hosts_calls = [
+        argv[2]
+        for _host, argv in runner.calls
+        if len(argv) >= 3 and argv[0] == "bash" and "/etc/hosts" in argv[2]
+    ]
+    assert hosts_calls
+    assert any("192.0.2.10 ces-ip-1" in body for body in hosts_calls)
+    assert any("192.0.2.12 ces-ip-3" in body for body in hosts_calls)
 
 
 def test_ensure_mesh_ssh_accepts_explicit_node_list(tmp_path: Path) -> None:

@@ -79,6 +79,9 @@ class RecordingRunner:
                 return "/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale\n"
             if argv[:2] == ["test", "-x"] and argv[-1].endswith("/spectrumscale"):
                 return ""
+            # Scale 6.x: mmgetcluster is absent; mmlscluster is the real binary.
+            if argv[:2] == ["test", "-x"] and argv[-1].endswith("/mmgetcluster"):
+                raise RuntimeError(f"SSH {host} failed (1): test -x {argv[-1]}")
             if argv[:2] == ["test", "-x"] and "/usr/lpp/mmfs/bin/" in argv[-1]:
                 return ""
             # Idempotent nsd add for continue-deploy unit coverage.

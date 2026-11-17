@@ -14,19 +14,100 @@ def _invoke(runner: CommandRunner, host: str, argv: list[str], binary: str) -> s
 
 
 class MmGetCluster:
+    """Cluster membership query. Prefer ``mmlscluster`` on Scale 6.x (see paths)."""
+
     def __init__(
         self,
         runner: CommandRunner,
         host: str,
         *,
-        binary: str = "mmgetcluster",
+        binary: str = "mmlscluster",
     ) -> None:
         self._runner = runner
         self._host = host
-        self._binary = binary or "mmgetcluster"
+        self._binary = binary or "mmlscluster"
 
     def query(self) -> str:
         return _invoke(self._runner, self._host, [self._binary], self._binary)
+
+
+class MmChfs:
+    """Change filesystem attributes (``mmchfs``). Absolute binary path recommended."""
+
+    def __init__(
+        self,
+        runner: CommandRunner,
+        host: str,
+        *,
+        binary: str = "mmchfs",
+    ) -> None:
+        self._runner = runner
+        self._host = host
+        self._binary = binary or "mmchfs"
+
+    def set_replicas(self, filesystem: str, *, data: int, metadata: int) -> str:
+        if not filesystem:
+            raise UnsupportedScaleCommand("mmchfs requires a filesystem name")
+        if data not in (1, 2, 3) or metadata not in (1, 2, 3):
+            raise UnsupportedScaleCommand(
+                f"mmchfs replicas must be 1..3 (data={data}, metadata={metadata})"
+            )
+        return _invoke(
+            self._runner,
+            self._host,
+            [self._binary, filesystem, "-r", str(data), "-m", str(metadata)],
+            self._binary,
+        )
+
+
+class MmRestripeFs:
+    """Restripe filesystem to match default replication (``mmrestripefs -R``)."""
+
+    def __init__(
+        self,
+        runner: CommandRunner,
+        host: str,
+        *,
+        binary: str = "mmrestripefs",
+    ) -> None:
+        self._runner = runner
+        self._host = host
+        self._binary = binary or "mmrestripefs"
+
+    def apply_replication(self, filesystem: str) -> str:
+        if not filesystem:
+            raise UnsupportedScaleCommand("mmrestripefs requires a filesystem name")
+        return _invoke(
+            self._runner,
+            self._host,
+            [self._binary, filesystem, "-R"],
+            self._binary,
+        )
+
+
+class MmLsFs:
+    """Query filesystem attributes (``mmlsfs``)."""
+
+    def __init__(
+        self,
+        runner: CommandRunner,
+        host: str,
+        *,
+        binary: str = "mmlsfs",
+    ) -> None:
+        self._runner = runner
+        self._host = host
+        self._binary = binary or "mmlsfs"
+
+    def show_replicas(self, filesystem: str) -> str:
+        if not filesystem:
+            raise UnsupportedScaleCommand("mmlsfs requires a filesystem name")
+        return _invoke(
+            self._runner,
+            self._host,
+            [self._binary, filesystem, "-r", "-R", "-m", "-M"],
+            self._binary,
+        )
 
 
 class MmCes:

@@ -80,7 +80,7 @@ One cluster spec drives install. High availability is data on that spec, not a s
 | `nodes[].roles` | `quorum`, `manager`, `admin`, `nsd`, `protocol`, `gui` |
 | `nodes[].failure_group` | NSD failure group. Replica 2 needs two groups. |
 | `filesystem.nsd_access` | `local` (default, shared-nothing / VPC) or `shared` (dual-attach LUNs → NSD `-s`). |
-| `filesystem.data_replicas` | `1` or `2`. Independent of `nsd_access`; replica 2 needs ≥2 failure groups. |
+| `filesystem.data_replicas` | `1` or `2`. Applied after `spectrumscale deploy` via `mmchfs`/`mmrestripefs`. Replica 2 needs ≥2 failure groups. |
 | `services.ces.protocols` | `nfs`, `smb`, `s3` |
 | `services.ces.address_count` | Must equal the number of protocol nodes |
 

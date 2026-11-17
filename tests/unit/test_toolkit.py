@@ -10,7 +10,7 @@ from workflows.scale.toolkit import execute_toolkit
 
 HA = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
 SCALE_BIN = "/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale"
-MM_BIN = "/usr/lpp/mmfs/bin/mmgetcluster"
+MM_BIN = "/usr/lpp/mmfs/bin/mmlscluster"
 
 
 def _fill(env_name: str = "unit") -> ClusterSpec:
@@ -54,6 +54,10 @@ def test_toolkit_argv_for_ha_context() -> None:
     assert [SCALE_BIN, "config", "perfmon", "-r", "on"] in argv
     assert [SCALE_BIN, "callhome", "disable"] in argv
     assert argv[-1] == [MM_BIN]
+    # HA context has replicas 2/2 → mmchfs + mmrestripefs after deploy.
+    assert ["/usr/lpp/mmfs/bin/mmchfs", "scale_volume", "-r", "2", "-m", "2"] in argv
+    assert ["/usr/lpp/mmfs/bin/mmrestripefs", "scale_volume", "-R"] in argv
+    assert ["/usr/lpp/mmfs/bin/mmlsfs", "scale_volume", "-r", "-R", "-m", "-M"] in argv
     nsd = [item for item in argv if item[1:3] == ["nsd", "add"]]
     # Three NSD nodes × three data volumes each; nsd_access=local → no -s.
     assert len(nsd) == 9

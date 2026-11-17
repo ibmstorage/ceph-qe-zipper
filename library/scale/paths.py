@@ -34,13 +34,35 @@ def resolve_spectrumscale(runner: CommandRunner, host: str) -> str:
 
 
 def resolve_mm_binary(runner: CommandRunner, host: str, name: str) -> str:
-    """Return /usr/lpp/mmfs/bin/<name> when present, else bare name (PATH may work)."""
+    """Return /usr/lpp/mmfs/bin/<name> when present, else a documented alternate or bare name.
+
+    Scale 6.x ships ``mmlscluster``; older docs/scripts sometimes say ``mmgetcluster``,
+    which is absent under ``/usr/lpp/mmfs/bin``. Prefer the absolute path that exists.
+    """
     if not name or "/" in name:
         raise ValueError(f"invalid mm binary name: {name!r}")
-    path = f"{_MM_BIN}/{name}"
-    try:
-        runner.run(host, ["test", "-x", path])
-        return path
-    except RuntimeError:
-        logger.warning("%s: %s not executable; falling back to bare command name", host, path)
-        return name
+    candidates = [name]
+    if name == "mmgetcluster":
+        candidates.append("mmlscluster")
+    for candidate in candidates:
+        path = f"{_MM_BIN}/{candidate}"
+        try:
+            runner.run(host, ["test", "-x", path])
+            if candidate != name:
+                logger.info(
+                    "%s: %s missing; using %s",
+                    host,
+                    f"{_MM_BIN}/{name}",
+                    path,
+                )
+            return path
+        except RuntimeError:
+            continue
+    logger.warning(
+        "%s: none of %s under %s; falling back to bare %r",
+        host,
+        candidates,
+        _MM_BIN,
+        name,
+    )
+    return name

@@ -7,7 +7,7 @@ import pytest
 from constants.defaults import NodeRole
 from helpers.ssh import RecordingRunner
 from library.scale.exceptions import UnsupportedScaleCommand
-from library.scale.mm import MmCes, MmNfs, MmUserAuth
+from library.scale.mm import MmCes, MmChfs, MmLsFs, MmNfs, MmRestripeFs, MmUserAuth
 from library.scale.spectrumscale import SpectrumScale
 
 
@@ -123,3 +123,13 @@ def test_mm_verbs() -> None:
         MmCes(runner, "h").service("restart")
     with pytest.raises(UnsupportedScaleCommand):
         MmNfs(runner, "h").export("change", "/ibm/scale_volume")
+
+
+def test_mmchfs_and_restripe_replica_argv() -> None:
+    runner = RecordingRunner()
+    MmChfs(runner, "h").set_replicas("scale_volume", data=2, metadata=2)
+    MmRestripeFs(runner, "h").apply_replication("scale_volume")
+    MmLsFs(runner, "h").show_replicas("scale_volume")
+    assert runner.calls[0][1] == ["mmchfs", "scale_volume", "-r", "2", "-m", "2"]
+    assert runner.calls[1][1] == ["mmrestripefs", "scale_volume", "-R"]
+    assert runner.calls[2][1] == ["mmlsfs", "scale_volume", "-r", "-R", "-m", "-M"]

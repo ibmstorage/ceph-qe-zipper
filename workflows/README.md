@@ -8,6 +8,6 @@
 | `scale/subscription.py` | RHSM register / repos enable (retries + validation) inside `prepare_nodes` |
 | `scale/peer_ssh.py` | Full-mesh root SSH (`ensure_mesh_ssh` / `ensure_mesh_ssh_for_cluster`) inside `prepare_nodes` |
 | `scale/hosts.py` | CES pool `/etc/hosts` lines (`ces-ip-N`); applied on Scale nodes during mesh and on clients in deploy |
-| `scale/toolkit.py` | Documented `spectrumscale` / `mm*` sequence |
+| `scale/toolkit.py` | Documented `spectrumscale` / `mm*` sequence; after deploy applies FS replicas via `mmchfs` / `mmrestripefs` |
 
 `execute_toolkit` refuses to run until the admin private IP, every hostname, every NSD device, and the CES address list are set. Those values come from provision, not from inventing them here.

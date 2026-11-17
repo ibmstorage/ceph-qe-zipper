@@ -3,7 +3,7 @@
 | Path | Role |
 |------|------|
 | `scale/spectrumscale.py` | Installation-toolkit verbs |
-| `scale/mm.py` | `mmgetcluster`, `mmces`, `mmnfs`, `mmuserauth` |
+| `scale/mm.py` | `mmlscluster`, `mmchfs` / `mmrestripefs` / `mmlsfs` (replicas), `mmces`, `mmnfs`, `mmuserauth` |
 | `os/prereqs.py` | Prerequisite package names for a kernel release |
 | `ibmcloud/provider.py` | `CloudProvider` protocol |
 | `ibmcloud/vpc_api.py` | Live IBM VPC create/delete (lazy SDK imports) |

@@ -20,7 +20,7 @@ class FakeCloudProvider:
             vpc_id="vpc-1",
             subnet_id="subnet-1",
             security_group_id="sg-1",
-            ssh_key_id="key-1",
+            ssh_key_ids=("key-1",),
             image_id="image-1",
             zone="eu-de-1",
             resource_group_id="rg-1",

@@ -12,7 +12,13 @@ ibm_cloud:
     vpc_name: vpc-ceph-integration
     subnet_name: sn-ceph-integration-01
     security_group: sg-ceph-integration
-    ssh_key_name: ceph-qe-sa
+    # IBM Cloud SSH keys already registered in the account. All are attached at VSI create.
+    # Add more names here to grant every matching private key first-boot access.
+    # Singular ssh_key_name still works. Local .pub files go in credentials.yaml
+    # ssh_authorized_keys (appended after create), not here.
+    ssh_key_names:
+      - ceph-qe-sa
+      # - another-vpc-key-already-in-ibm-cloud
     zone: ""
 
 os:

@@ -12,6 +12,7 @@ from helpers.authorized_keys import inject_authorized_keys, precheck_public_keys
 from helpers.ssh import CommandRunner, ParamikoRunner, RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
 from library.ibmcloud.provider import CloudProvider
+from library.ibmcloud.ssh_keys import ibm_ssh_key_names
 from library.ibmcloud.vpc_api import IbmVpcProvider
 from workflows.infra.ibm_cloud.provision import apply_endpoints, provision_cluster
 from workflows.infra.ibm_cloud.teardown import teardown_infra
@@ -118,12 +119,15 @@ def _precheck_operator_ssh_keys(
     lines = precheck_public_keys(configured=configured, private_key=ssh_private_key)
     if not lines:
         ibm = spec.resolved.get("ibm_cloud")
-        key_name = "ceph-qe-sa"
+        key_names = "ceph-qe-sa"
         if isinstance(ibm, dict):
-            key_name = str(ibm.get("ssh_key_name") or key_name)
+            try:
+                key_names = ", ".join(ibm_ssh_key_names(ibm))
+            except ValueError:
+                key_names = str(ibm.get("ssh_key_name") or key_names)
         logger.info(
-            "No local SSH public keys configured; VSIs keep only the IBM Cloud key %s",
-            key_name,
+            "No local SSH public keys configured; VSIs keep only IBM Cloud keys: %s",
+            key_names,
         )
     return lines
 

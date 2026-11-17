@@ -12,8 +12,11 @@
 | `vpc_name` | yes | Existing VPC. Lab value: `vpc-ceph-integration`. |
 | `subnet_name` | yes | Existing subnet. Lab value: `sn-ceph-integration-01`. |
 | `security_group` | yes | Existing security group. Lab value: `sg-ceph-integration`. |
-| `ssh_key_name` | yes | SSH key registered in the VPC. Lab value: `ceph-qe-sa`. |
+| `ssh_key_names` | yes* | List of SSH key **names already registered in IBM Cloud**. Every listed key is attached to each VSI at create. Lab default: `[ceph-qe-sa]`. |
+| `ssh_key_name` | yes* | Singular form still accepted. Prefer `ssh_key_names` when more than one key is needed. |
 | `zone` | yes | Availability zone. Empty means use the zone of `subnet_name`. |
+
+\* At least one of `ssh_key_names` or `ssh_key_name` is required. These are IBM Cloud keys, not local file paths.
 
 ## os
 
@@ -65,8 +68,13 @@ scale_installer:
 
 `nfs_server`, `http_url`, or `local_path` fills the installer location. `--installer-export` overrides it. For `local`, deploy uploads that file to the admin node before `--silent`. A folder with one `Storage_Scale_*-Linux-install` file is used as-is. A folder with several requires `filename` or `--installer-filename`.
 
-Optional `ssh_private_key` is the local path used to SSH into VSIs (must match the VPC key named in the ibm_cloud profile). Default when unset: `~/.ssh/id_rsa`.
+Optional `ssh_private_key` is the local private key `ceph-zypper` uses for the **first** SSH into new VSIs. It must match **at least one** of the IBM Cloud keys listed in `ssh_key_names` (usually `ceph-qe-sa`). Default when unset: `~/.ssh/id_rsa`.
 
-Optional `ssh_authorized_keys` is a list of local `.pub` files. After each VSI is up, deploy appends those keys to `/root/.ssh/authorized_keys` on every Scale node and client so your laptop can SSH even when the key is not registered in IBM Cloud. The sibling `<ssh_private_key>.pub` is added automatically when that file exists. CLI `--ssh-public-key` (repeatable) merges with this list.
+Optional `ssh_authorized_keys` is a list of **local** `.pub` files. After each VSI is up (using an IBM Cloud key), deploy appends those lines to `/root/.ssh/authorized_keys` on every Scale node and client. Anyone holding the matching private key can then log in, even if that key was never uploaded to IBM Cloud. The sibling `<ssh_private_key>.pub` is added automatically when that file exists. CLI `--ssh-public-key` (repeatable) merges with this list.
+
+| Source | Where configured | When applied |
+|--------|------------------|--------------|
+| IBM Cloud VPC keys | `configuration.yaml` → `ssh_key_names` | At VSI create |
+| Local `.pub` files | `credentials.yaml` → `ssh_authorized_keys` or `--ssh-public-key` | After first SSH works |
 
 Copy `credentials.yaml.example` to `credentials.yaml`. The copy is gitignored. Context validation succeeds when the file is absent. Live deploy requires `accounts.ibm_qe.ibmcloud.api_key` and an installer location.

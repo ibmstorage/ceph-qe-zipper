@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from constants.defaults import DEFAULT_VOLUME_PROFILE, TAG_ROLE, TIMEOUT_VSI_RUNNING
+from library.ibmcloud.ssh_keys import ibm_ssh_key_names
 from library.ibmcloud.types import CloudIds, ProvisionedNode
 
 logger = logging.getLogger(__name__)
@@ -67,9 +68,9 @@ class IbmVpcProvider:
             client.list_security_groups().get_result().get("security_groups", []),
             self._ibm["security_group"],
         )
-        key = self._by_name(
-            client.list_keys().get_result().get("keys", []), self._ibm["ssh_key_name"]
-        )
+        key_names = ibm_ssh_key_names(self._ibm)
+        listed = client.list_keys().get_result().get("keys", [])
+        key_ids = tuple(str(self._by_name(listed, name)["id"]) for name in key_names)
         image = self._find_image(str(self._os["image_name"]))
         zone = str(self._ibm.get("zone") or "") or str(subnet.get("zone", {}).get("name") or "")
         if not zone:
@@ -78,7 +79,7 @@ class IbmVpcProvider:
             vpc_id=str(vpc["id"]),
             subnet_id=str(subnet["id"]),
             security_group_id=str(sg["id"]),
-            ssh_key_id=str(key["id"]),
+            ssh_key_ids=key_ids,
             image_id=str(image["id"]),
             zone=zone,
             resource_group_id=self._resource_group_id,
@@ -151,7 +152,7 @@ class IbmVpcProvider:
             "zone": {"name": zone},
             "resource_group": {"id": ids.resource_group_id},
             "primary_network_interface": primary_nic,
-            "keys": [{"id": ids.ssh_key_id}],
+            "keys": [{"id": key_id} for key_id in ids.ssh_key_ids],
         }
         if volume_count > 0:
             prototype["volume_attachments"] = [

@@ -93,6 +93,32 @@ def test_deploy_dry_run_uploads_a_local_installer(tmp_path: Path) -> None:
     assert (work / "context" / "unit-local" / "run.yaml").is_file()
 
 
+def test_deploy_parses_repeated_ssh_public_key(tmp_path: Path) -> None:
+    from cli.args import parse_args
+
+    pub_a = tmp_path / "a.pub"
+    pub_b = tmp_path / "b.pub"
+    pub_a.write_text("ssh-ed25519 A a\n", encoding="utf-8")
+    pub_b.write_text("ssh-ed25519 B b\n", encoding="utf-8")
+    args = parse_args(
+        [
+            "deploy",
+            "--context",
+            str(HA),
+            "--env-name",
+            "unit",
+            "--ssh-public-key",
+            str(pub_a),
+            "--ssh-public-key",
+            str(pub_b),
+            "--dry-run",
+            "--installer-export",
+            "nfs.lab.example:/export/scale",
+        ]
+    )
+    assert args.ssh_public_keys == [str(pub_a), str(pub_b)]
+
+
 def test_deploy_accepts_a_dev_build_location(tmp_path: Path) -> None:
     code = main(
         [

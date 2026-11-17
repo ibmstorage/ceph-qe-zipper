@@ -23,6 +23,7 @@ class Args:
     installer_source: str = ""
     work_dir: str = ""
     ssh_private_key: str = ""
+    ssh_public_keys: list[str] = field(default_factory=list)
     dry_run: bool = False
     pytest_args: list[str] = field(default_factory=list)
 
@@ -49,6 +50,16 @@ def parse_args(argv: list[str] | None = None) -> Args:
         "--ssh-private-key",
         default="",
         help="SSH private key for the IBM Cloud key injected into VSIs",
+    )
+    deploy.add_argument(
+        "--ssh-public-key",
+        action="append",
+        default=[],
+        dest="ssh_public_keys",
+        help=(
+            "Local .pub file to append to /root/.ssh/authorized_keys on every VSI "
+            "(repeatable). Also set ssh_authorized_keys in credentials.yaml."
+        ),
     )
     deploy.add_argument(
         "--dry-run",
@@ -89,6 +100,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         installer_source=str(getattr(known, "installer_source", "") or ""),
         work_dir=str(getattr(known, "work_dir", "") or ""),
         ssh_private_key=str(getattr(known, "ssh_private_key", "") or ""),
+        ssh_public_keys=[str(item) for item in (getattr(known, "ssh_public_keys", None) or [])],
         dry_run=bool(getattr(known, "dry_run", False)),
         pytest_args=extra,
     )

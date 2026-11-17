@@ -173,6 +173,7 @@ def _cluster(
             "credentials": bool(secrets),
             "api_key": _ibm_api_key(secrets, ibm),
             "ssh_private_key": _ssh_private_key(secrets),
+            "ssh_authorized_keys": _ssh_authorized_keys(secrets),
         },
     )
 
@@ -275,6 +276,20 @@ def _ibm_api_key(secrets: dict[str, Any], ibm: dict[str, Any]) -> str:
 def _ssh_private_key(secrets: dict[str, Any]) -> str:
     value = secrets.get("ssh_private_key")
     return str(value) if value else ""
+
+
+def _ssh_authorized_keys(secrets: dict[str, Any]) -> list[str]:
+    """Local .pub paths to install on every VSI for operator laptop access."""
+    value = secrets.get("ssh_authorized_keys")
+    if value is None:
+        value = secrets.get("ssh_public_keys")
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, list):
+        return [str(item) for item in value if str(item).strip()]
+    raise ContextError("ssh_authorized_keys must be a string or list of paths")
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:

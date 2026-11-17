@@ -10,11 +10,14 @@ ceph-zypper deploy \
   --dry-run \
   --installer-export nfs.lab.example:/export/scale
 
-# Live deploy from an installer already on this machine
+# Live deploy from an installer already on this machine.
+# --ssh-public-key (repeatable) installs local .pub keys on every VSI
+# so your laptop can SSH even when that key is not in IBM Cloud.
 ceph-zypper deploy \
   --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
   --env-name my-run \
-  --installer-export /path/to/Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install
+  --installer-export /path/to/Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install \
+  --ssh-public-key /path/to/keys/ssh/sunnagar.pub
 
 # Or a folder. Pass --installer-filename when the folder holds more than one installer.
 ceph-zypper deploy \
@@ -67,7 +70,7 @@ Shipped examples:
 - [`deployments/infra/scale/scale-ibm-vpc-ces.yaml`](deployments/infra/scale/scale-ibm-vpc-ces.yaml) — four nodes, three protocol nodes, GUI on `n4`, replicas 2
 - [`deployments/infra/scale/scale-ibm-vpc.yaml`](deployments/infra/scale/scale-ibm-vpc.yaml) — one protocol node, replica 1
 
-Profiles live in [`configs/configuration.yaml`](configs/configuration.yaml). Copy [`configs/credentials.yaml.example`](configs/credentials.yaml.example) to `configs/credentials.yaml` and set `accounts.ibm_qe.ibmcloud.api_key` from the ceph-qe-interop credentials file. The IBM Cloud VPC, subnet, security group, and SSH key in [`configs/configuration.yaml`](configs/configuration.yaml) are already the interop `qe_eu` lab. Put the Scale self-extracting installer on this machine and pass that file or its folder as `--installer-export`. An NFS share (`scale_installer.nfs_server`) or an HTTP URL still works when `--installer-source` is `nfs` or `http`. SSH as root uses the private key that matches the VPC key `ceph-qe-sa` (`ssh_private_key` in credentials, or `--ssh-private-key`).
+Profiles live in [`configs/configuration.yaml`](configs/configuration.yaml). Copy [`configs/credentials.yaml.example`](configs/credentials.yaml.example) to `configs/credentials.yaml` and set `accounts.ibm_qe.ibmcloud.api_key` from the ceph-qe-interop credentials file. The IBM Cloud VPC, subnet, security group, and SSH key in [`configs/configuration.yaml`](configs/configuration.yaml) are already the interop `qe_eu` lab. Put the Scale self-extracting installer on this machine and pass that file or its folder as `--installer-export`. An NFS share (`scale_installer.nfs_server`) or an HTTP URL still works when `--installer-source` is `nfs` or `http`. Deploy SSHs with the private key that matches the VPC key `ceph-qe-sa` (`ssh_private_key` or `--ssh-private-key`). Extra operator keys go in `ssh_authorized_keys` or `--ssh-public-key`; those `.pub` lines are appended on every Scale and client VSI after create.
 
 The shipped contexts install the pinned Developer Edition package (`scale-6.0-toolkit`). A dev or nightly build uses the same topology and a different profile:
 

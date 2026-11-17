@@ -60,6 +60,22 @@ def test_nsd_add_includes_secondary_when_set() -> None:
     ]
 
 
+def test_nsd_add_skips_when_device_already_present() -> None:
+    runner = RecordingRunner()
+    scale = SpectrumScale(runner, "10.0.0.11")
+    kwargs = {
+        "primary": "scale-n1",
+        "secondary": "scale-n2",
+        "device": "/dev/vdb",
+        "filesystem": "scale_volume",
+        "failure_group": 1,
+    }
+    scale.nsd_add(**kwargs)
+    # Second add must not raise — continue-deploy without --fresh.
+    scale.nsd_add(**kwargs)
+    assert sum(1 for _, argv in runner.calls if argv[1:3] == ["nsd", "add"]) == 2
+
+
 def test_enable_rejects_unknown_protocol() -> None:
     scale = SpectrumScale(RecordingRunner(), "10.0.0.11")
     with pytest.raises(UnsupportedScaleCommand, match="hdfs"):

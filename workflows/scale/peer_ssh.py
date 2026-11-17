@@ -71,7 +71,8 @@ def ensure_mesh_ssh(
     )
     _ensure_key(donor.private_ip, donor.name, runner)
     pubkey = runner.run(donor.private_ip, ["cat", "/root/.ssh/id_rsa.pub"]).strip()
-    privkey = runner.run(donor.private_ip, ["cat", "/root/.ssh/id_rsa"])
+    # secret=True: never stream the private key into Jenkins/console logs.
+    privkey = runner.run(donor.private_ip, ["cat", "/root/.ssh/id_rsa"], secret=True)
     if not pubkey or "PRIVATE KEY" not in privkey:
         raise RuntimeError(f"{donor.name}: incomplete /root/.ssh/id_rsa keypair")
 

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 
 from constants.defaults import NSD_USAGES, PROTOCOLS, ROLE_FLAGS, NodeRole
 from helpers.ssh import CommandRunner
 from library.scale.exceptions import UnsupportedScaleCommand
+
+logger = logging.getLogger(__name__)
 
 
 class SpectrumScale:
@@ -110,7 +113,18 @@ class SpectrumScale:
         if secondary:
             parts.extend(["-s", secondary])
         parts.extend(["-u", usage, "-fs", filesystem, "-fg", str(failure_group), device])
-        return self._invoke(parts)
+        try:
+            return self._invoke(parts)
+        except RuntimeError as exc:
+            # Continue-deploy without --fresh: toolkit definition already has the NSD.
+            if "NSD already exists for device" in str(exc):
+                logger.info(
+                    "NSD already present for %s on %s; skipping nsd add",
+                    device,
+                    primary,
+                )
+                return str(exc)
+            raise
 
     def nsd_list(self) -> str:
         return self._invoke(["nsd", "list"])

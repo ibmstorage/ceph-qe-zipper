@@ -3,17 +3,27 @@
 from __future__ import annotations
 
 import logging
+import re
 import shlex
 import threading
+import time
 from pathlib import Path
 from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
 
+_OUTPUT_RULE = "-" * 72
+_PRIVATE_KEY_BEGIN = re.compile(r"^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----$")
+_PRIVATE_KEY_END = re.compile(r"^-----END [A-Z0-9 ]*PRIVATE KEY-----$")
+
 
 class CommandRunner(Protocol):
-    def run(self, host: str, argv: list[str]) -> str:
-        """Execute argv on host. Implementations must not join argv into a shell."""
+    def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
+        """Execute argv on host. Implementations must not join argv into a shell.
+
+        When ``secret`` is true (or argv looks like reading a private key), stdout
+        is not written to the log — only a redacted placeholder is.
+        """
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:
         """Copy a file from this machine to host. local_path is not a remote path."""
@@ -27,8 +37,10 @@ class RecordingRunner:
         self.uploads: list[tuple[str, str, str]] = []
         self._rhsm_registered: set[str] = set()
         self._lock = threading.Lock()
+        self._nsd_devices: set[tuple[str, str]] = set()
 
-    def run(self, host: str, argv: list[str]) -> str:
+    def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
+        del secret  # RecordingRunner never logs; flag kept for Protocol parity.
         if (
             not isinstance(argv, list)
             or not argv
@@ -69,6 +81,21 @@ class RecordingRunner:
                 return ""
             if argv[:2] == ["test", "-x"] and "/usr/lpp/mmfs/bin/" in argv[-1]:
                 return ""
+            # Idempotent nsd add for continue-deploy unit coverage.
+            if len(argv) >= 3 and argv[1:3] == ["nsd", "add"]:
+                device = argv[-1]
+                primary = ""
+                if "-p" in argv:
+                    primary = argv[argv.index("-p") + 1]
+                key = (primary, device)
+                if key in self._nsd_devices:
+                    raise RuntimeError(
+                        f"SSH {host} failed (1): nsd add\n"
+                        f"[ FATAL ] An NSD already exists for device {device} "
+                        f"on server {primary}."
+                    )
+                self._nsd_devices.add(key)
+                return f"[ INFO  ] NSD added for {device}\n"
             return ""
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:
@@ -88,7 +115,7 @@ class ParamikoRunner:
         self._key_path = str(path)
         self._username = username
 
-    def run(self, host: str, argv: list[str]) -> str:
+    def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
         if (
             not isinstance(argv, list)
             or not argv
@@ -97,19 +124,33 @@ class ParamikoRunner:
             raise TypeError(
                 "commands must be a non-empty argv list; shell strings are not supported"
             )
+        hide_output = secret or argv_reads_private_key(argv)
+        quiet = hide_output or is_probe_argv(argv)
         display = format_argv_for_log(argv)
-        logger.info("SSH %s$ %s", host, display)
+        log = logger.debug if quiet else logger.info
+        log("SSH %s$ %s", host, display)
         # Real remote command keeps secrets; logs/errors use the redacted display form.
         command = " ".join(shlex.quote(part) for part in argv)
         client = self._connect(host)
+        started = time.monotonic()
         try:
             _stdin, stdout, stderr = client.exec_command(command)  # nosec B601
-            # Stream lines while the remote command runs (spectrumscale/dnf progress).
-            out, err = _stream_remote_output(host, stdout, stderr)
+            if not quiet:
+                log("SSH %s %s", host, _OUTPUT_RULE)
+            out, err = _stream_remote_output(
+                host,
+                stdout,
+                stderr,
+                log_output=not hide_output,
+                log_line=log,
+            )
             exit_status = stdout.channel.recv_exit_status()
-            logger.info("SSH %s: exit=%s", host, exit_status)
+            elapsed = time.monotonic() - started
+            if not quiet:
+                log("SSH %s %s", host, _OUTPUT_RULE)
+            log("SSH %s exit=%s (%.1fs)", host, exit_status, elapsed)
             if exit_status != 0:
-                detail = (err or out).strip() or "(no output)"
+                detail = _safe_failure_detail(err or out, hide_output=hide_output)
                 raise RuntimeError(f"SSH {host} failed ({exit_status}): {display}\n{detail}")
             return out
         finally:
@@ -193,26 +234,105 @@ def format_argv_for_log(argv: list[str]) -> str:
     return " ".join(shlex.quote(part) for part in redact_argv(argv))
 
 
-def _stream_remote_output(host: str, stdout: Any, stderr: Any) -> tuple[str, str]:
+def argv_reads_private_key(argv: list[str]) -> bool:
+    """True when argv is reading an OpenSSH private key file (not .pub)."""
+    if not argv or argv[0] != "cat":
+        return False
+    path = argv[-1]
+    if path.endswith(".pub"):
+        return False
+    name = path.rsplit("/", 1)[-1]
+    return name in {"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"} or name.startswith("id_")
+
+
+def is_probe_argv(argv: list[str]) -> bool:
+    """Short readiness checks that should stay off the INFO console."""
+    if not argv:
+        return False
+    if argv[0] == "test" and "-x" in argv:
+        return True
+    if argv == ["uname", "-r"]:
+        return True
+    if (
+        len(argv) >= 3
+        and argv[0] == "bash"
+        and argv[1] == "-lc"
+        and "ansible-toolkit/spectrumscale" in argv[2]
+        and "ls -1" in argv[2]
+    ):
+        return True
+    return False
+
+
+def redact_remote_line(line: str, *, in_private_key: bool) -> tuple[str | None, bool]:
+    """
+    Return (log_text_or_None_to_skip, still_in_private_key_block).
+
+    Private key PEM / OpenSSH blocks are never logged; body lines are dropped.
+    """
+    stripped = line.rstrip("\n\r")
+    bare = stripped.strip()
+    if in_private_key:
+        if bare and _PRIVATE_KEY_END.match(bare):
+            return ("[REDACTED private key]", False)
+        return (None, True)
+    if bare and _PRIVATE_KEY_BEGIN.match(bare):
+        return ("[REDACTED private key]", True)
+    if not bare:
+        return (None, False)
+    return (stripped, False)
+
+
+def _safe_failure_detail(text: str, *, hide_output: bool) -> str:
+    if hide_output:
+        return "(output redacted)"
+    cleaned = redact_remote_text(text).strip()
+    return cleaned or "(no output)"
+
+
+def redact_remote_text(text: str) -> str:
+    """Redact private-key blocks from a multi-line remote blob (errors/tests)."""
+    out: list[str] = []
+    in_key = False
+    for raw in text.splitlines(keepends=True):
+        line = raw if raw.endswith("\n") else raw + "\n"
+        body = line[:-1]
+        shown, in_key = redact_remote_line(body, in_private_key=in_key)
+        if shown is not None:
+            out.append(shown + "\n")
+    return "".join(out)
+
+
+def _stream_remote_output(
+    host: str,
+    stdout: Any,
+    stderr: Any,
+    *,
+    log_output: bool = True,
+    log_line: Any = None,
+) -> tuple[str, str]:
     """
     Stream remote stdout/stderr line-by-line while the command runs.
 
-    spectrumscale/dnf print progress over minutes; buffering until exit hid that
-    from Jenkins. Each line is logged immediately as: SSH <host> | <line>
+    Body lines are logged as ``<host> | <line>`` under a begin/end rule from
+    ParamikoRunner so command, output, and exit read as one block. Private key
+    material is never logged.
     """
+    emit = log_line if log_line is not None else logger.info
     out_chunks: list[str] = []
     err_chunks: list[str] = []
 
     def _pump(stream: Any, chunks: list[str]) -> None:
+        in_key = False
         while True:
             line = stream.readline()
             if not line:
                 break
             text = line if isinstance(line, str) else line.decode(errors="replace")
             chunks.append(text)
-            stripped = text.rstrip("\n\r")
-            if stripped:
-                logger.info("SSH %s | %s", host, stripped)
+            shown, in_key = redact_remote_line(text, in_private_key=in_key)
+            if log_output and shown is not None:
+                emit("%s | %s", host, shown)
 
     out_thread = threading.Thread(target=_pump, args=(stdout, out_chunks), daemon=True)
     err_thread = threading.Thread(target=_pump, args=(stderr, err_chunks), daemon=True)

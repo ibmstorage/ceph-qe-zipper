@@ -18,7 +18,7 @@ Deploy order (maps to Install_IBM_Scale.md):
 2. `spectrumscale node add` once per node, with role flags from the spec
 3. `spectrumscale config protocols -e <comma-separated CES addresses>`
 4. `spectrumscale config gpfs -c <cluster name>`
-5. `spectrumscale nsd add -p <primary> -s <secondary> -u dataAndMetadata -fs <fs> -fg <group> <device>`
+5. `spectrumscale nsd add -p <primary> -s <secondary> -u dataAndMetadata -fs <fs> -fg <group> <device>` (skips if the toolkit reports the device NSD already exists — continue-deploy)
 6. `spectrumscale config protocols -f <fs> -m <mount>`
 7. `spectrumscale enable` for each configured protocol (`nfs`, `smb`, `s3`)
 8. `spectrumscale callhome disable`
@@ -35,4 +35,6 @@ OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-dev
 
 RHEL BYOL custom images often have no files under `/etc/yum.repos.d`. When `os.*.subscription.enabled` is true, `workflows/scale/subscription.py` runs `subscription-manager register` (activation key preferred, or username/password) and `subscription-manager repos --enable …` on each Scale node **before** `dnf`. Register, attach, and repo enable each retry a few times; then the workflow checks `subscription-manager identity` and `repos --list-enabled`. Put secrets in `credentials.yaml` under `rhel_subscription`. If `subscription.repos` is omitted, repo ids are loaded from `configs/os/rhel-<major>.yaml` (override with `release:` on the OS profile).
 
-`prepare_nodes` calls `workflows.scale.peer_ssh.ensure_mesh_ssh_for_cluster` for **full-mesh** root SSH (required by `spectrumscale install --precheck`): shared keypair on every Scale node, `/etc/hosts`, `known_hosts`, and BatchMode verify for every hostname pair. There is no separate CLI — mesh SSH is part of `ceph-zypper deploy`. Re-running deploy without `--fresh` re-applies it. After adding a node in code/tests, call `ensure_mesh_ssh(nodes, runner, key_donor=admin)` with the full membership list.
+`prepare_nodes` calls `workflows.scale.peer_ssh.ensure_mesh_ssh_for_cluster` for **full-mesh** root SSH (required by `spectrumscale install --precheck`): shared keypair on every Scale node, `/etc/hosts`, `known_hosts`, and BatchMode verify for every hostname pair. There is no separate CLI — mesh SSH is part of `ceph-zypper deploy`. The shared root key is created once on the admin/donor VSI (`test -f /root/.ssh/id_rsa || ssh-keygen`) and reused on continue-deploy; it is not stored on the controller. Fetching that private key uses `secret=True` so PEM material never appears in Jenkins logs. Re-running deploy without `--fresh` re-applies mesh. After adding a node in code/tests, call `ensure_mesh_ssh(nodes, runner, key_donor=admin)` with the full membership list.
+
+SSH logging groups each remote call as command → ruled output block → `exit=<n> (<seconds>s)`. Path probes (`test -x`, toolkit `ls`) stay at DEBUG; remote private-key blocks are redacted if they ever appear in a stream.

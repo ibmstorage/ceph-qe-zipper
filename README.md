@@ -39,9 +39,19 @@ ceph-zypper teardown \
 
 Live deploy: create tagged VSIs and reserved IPs → SSH OS prereqs → copy the installer onto the admin node (from this machine when the path is local, or from NFS/HTTP) → silent install → `spectrumscale` toolkit → write `work/context/<env>/run.yaml`. Teardown `--level all` deletes resources whose names start with the env prefix.
 
-## Checks
+## Install
 
-Python 3.12. From a virtualenv:
+Python 3.12. Two paths — see [docs/getting-started.md](docs/getting-started.md).
+
+**Operator** (run `ceph-zypper` only — no lint toolchain):
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+make install
+```
+
+**Developer** (edit the repo, commit, match CI):
 
 ```bash
 python3.12 -m venv .venv
@@ -51,7 +61,9 @@ make test-unit
 make check
 ```
 
-`make check` runs pre-commit on the whole tree: YAML and JSON hygiene, black, isort, ruff, mypy, bandit, unit tests, and a load of every file under `deployments/`. Bandit failures fail the run. CI (`.github/workflows/ci.yml`) runs the same tools on pull requests.
+`make check` runs pre-commit on the whole tree: YAML and JSON hygiene, black, isort, ruff, mypy, bandit, unit tests, and a load of every file under `deployments/`. Bandit failures fail the run. CI (`.github/workflows/ci.yml`) runs the same tools on pull requests. Operators do not need `make check`.
+
+Documentation updates are required in the same change as the code. See [CONTRIBUTING.md](CONTRIBUTING.md#documentation-priority).
 
 ## What a context describes
 
@@ -89,4 +101,4 @@ What Storage Scale is, which editions exist, and how clients consume a cluster i
 
 See [MODULES.md](MODULES.md) for import rules. Scale commands are methods on `library/scale`. An unknown verb raises `UnsupportedScaleCommand` before any SSH call. Workflows pass an argv list and never a shell string.
 
-Further reading: [docs/storage-scale.md](docs/storage-scale.md), [docs/high-level-architecture.md](docs/high-level-architecture.md), [docs/scale-install.md](docs/scale-install.md), [docs/inventory-and-teardown.md](docs/inventory-and-teardown.md), [docs/ces-protocols.md](docs/ces-protocols.md).
+Further reading: [docs/getting-started.md](docs/getting-started.md), [docs/storage-scale.md](docs/storage-scale.md), [docs/high-level-architecture.md](docs/high-level-architecture.md), [docs/scale-install.md](docs/scale-install.md), [docs/inventory-and-teardown.md](docs/inventory-and-teardown.md), [docs/ces-protocols.md](docs/ces-protocols.md), [CONTRIBUTING.md](CONTRIBUTING.md).

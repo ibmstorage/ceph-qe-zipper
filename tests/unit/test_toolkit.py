@@ -67,4 +67,5 @@ def test_prereq_packages_pin_the_running_kernel() -> None:
     packages = prereq_packages("5.14.0-570.el9")
     assert packages[0] == "kernel-devel-5.14.0-570.el9"
     assert "rpcbind" in packages
+    assert "nftables" in packages
     assert "--skip-broken" not in packages

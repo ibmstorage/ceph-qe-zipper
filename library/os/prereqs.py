@@ -18,6 +18,8 @@ BASE_PREREQS: tuple[str, ...] = (
     "net-tools",
     "krb5-workstation",
     "python3.12",
+    # Required by spectrumscale install --precheck on RHEL 9 (admin / protocol nodes).
+    "nftables",
 )
 
 

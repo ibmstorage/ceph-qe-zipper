@@ -18,7 +18,7 @@ from library.os.subscription import (
 )
 from tests.unit.support import write_test_credentials
 from workflows.scale.bootstrap import prepare_nodes
-from workflows.scale.peer_ssh import ensure_admin_ssh
+from workflows.scale.peer_ssh import ensure_mesh_ssh, ensure_mesh_ssh_for_cluster
 from workflows.scale.subscription import ensure_subscription
 
 HA = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
@@ -147,7 +147,7 @@ def test_prepare_nodes_runs_subscription_before_dnf(tmp_path: Path) -> None:
     )
 
 
-def test_ensure_admin_ssh_is_callable_standalone(tmp_path: Path) -> None:
+def test_ensure_mesh_ssh_is_callable_standalone(tmp_path: Path) -> None:
     env = load_env_context(
         HA,
         env_name="peer-ssh",
@@ -159,7 +159,24 @@ def test_ensure_admin_ssh_is_callable_standalone(tmp_path: Path) -> None:
         node.private_ip = f"10.0.0.{30 + index}"
         node.hostname = f"peer-{node.id}"
     runner = RecordingRunner()
-    ensure_admin_ssh(spec, runner)
+    ensure_mesh_ssh_for_cluster(spec, runner)
+    assert any(call[1][:1] == ["ssh"] and "BatchMode=yes" in call[1] for call in runner.calls)
+
+
+def test_ensure_mesh_ssh_accepts_explicit_node_list(tmp_path: Path) -> None:
+    env = load_env_context(
+        HA,
+        env_name="peer-join",
+        credentials=write_test_credentials(tmp_path),
+        installer_export="nfs.lab.example:/export/scale",
+    )
+    spec = env.clusters["scale-1"]
+    for index, node in enumerate(spec.nodes):
+        node.private_ip = f"10.0.0.{40 + index}"
+        node.hostname = f"join-{node.id}"
+    # Simulate adding a node: pass membership list + key donor (admin).
+    runner = RecordingRunner()
+    ensure_mesh_ssh(spec.nodes, runner, key_donor=spec.admin_node())
     assert any(call[1][:1] == ["ssh"] and "BatchMode=yes" in call[1] for call in runner.calls)
 
 

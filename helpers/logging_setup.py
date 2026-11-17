@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-_DATEFMT = "%H:%M:%S"
+# Match ceph-qe-interop style: timestamp | LEVEL | logger | message
+_FORMAT = "%(asctime)s | %(levelname)-8s | %(name)-30s | %(message)s"
+_DATEFMT = "%Y-%m-%d %H:%M:%S"
 
 
 def configure_logging(*, verbose: bool = False, log_file: str = "") -> None:
@@ -16,9 +17,11 @@ def configure_logging(*, verbose: bool = False, log_file: str = "") -> None:
     root.handlers.clear()
     root.setLevel(level)
 
+    formatter = logging.Formatter(_FORMAT, datefmt=_DATEFMT)
+
     console = logging.StreamHandler()
     console.setLevel(level)
-    console.setFormatter(logging.Formatter(_FORMAT, datefmt=_DATEFMT))
+    console.setFormatter(formatter)
     root.addHandler(console)
 
     if log_file:
@@ -26,7 +29,7 @@ def configure_logging(*, verbose: bool = False, log_file: str = "") -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         file_handler = logging.FileHandler(path, encoding="utf-8")
         file_handler.setLevel(level)
-        file_handler.setFormatter(logging.Formatter(_FORMAT, datefmt=_DATEFMT))
+        file_handler.setFormatter(formatter)
         root.addHandler(file_handler)
         logging.getLogger(__name__).info("Logging to %s", path)
 

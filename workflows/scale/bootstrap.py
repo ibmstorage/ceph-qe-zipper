@@ -10,7 +10,7 @@ from helpers.parallel import run_parallel
 from helpers.ssh import CommandRunner
 from library.os.prereqs import prereq_packages
 from library.scale.paths import resolve_spectrumscale
-from workflows.scale.peer_ssh import ensure_admin_ssh
+from workflows.scale.peer_ssh import ensure_mesh_ssh_for_cluster
 from workflows.scale.subscription import ensure_subscription
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ def prepare_nodes(spec: ClusterSpec, runner: CommandRunner) -> None:
         what="Scale prerequisite install",
     )
     logger.info("=== Install_IBM_Scale.md step 3 complete ===")
-    ensure_admin_ssh(spec, runner)
+    ensure_mesh_ssh_for_cluster(spec, runner)
 
 
 def _install_prereqs(node: NodeSpec, runner: CommandRunner, packages: list[str]) -> None:

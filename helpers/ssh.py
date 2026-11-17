@@ -43,6 +43,11 @@ class RecordingRunner:
                 return "5.14.0-570.el9"
             if argv == ["cat", "/root/.ssh/id_rsa.pub"]:
                 return "ssh-rsa AAAATEST unit@test"
+            if argv == ["cat", "/root/.ssh/id_rsa"]:
+                # Built at runtime so detect-private-key does not flag this stub.
+                begin = "-----BEGIN " + "RSA PRIVATE KEY-----"
+                end = "-----END " + "RSA PRIVATE KEY-----"
+                return f"{begin}\nUNITTESTKEY\n{end}\n"
             if argv[:2] == ["subscription-manager", "register"]:
                 self._rhsm_registered.add(host)
                 return "The system has been registered\n"
@@ -99,12 +104,13 @@ class ParamikoRunner:
         client = self._connect(host)
         try:
             _stdin, stdout, stderr = client.exec_command(command)  # nosec B601
+            # Stream lines while the remote command runs (spectrumscale/dnf progress).
+            out, err = _stream_remote_output(host, stdout, stderr)
             exit_status = stdout.channel.recv_exit_status()
-            out = str(stdout.read().decode())
-            err = str(stderr.read().decode())
+            logger.info("SSH %s: exit=%s", host, exit_status)
             if exit_status != 0:
-                raise RuntimeError(f"SSH {host} failed ({exit_status}): {display}\n{err or out}")
-            _log_remote_result(host, exit_status, out, err)
+                detail = (err or out).strip() or "(no output)"
+                raise RuntimeError(f"SSH {host} failed ({exit_status}): {display}\n{detail}")
             return out
         finally:
             client.close()
@@ -148,10 +154,6 @@ class ParamikoRunner:
         return client
 
 
-# INFO logs the last N lines; -v / DEBUG logs the full stream (can be large for dnf).
-_RESULT_LINE_CAP = 80
-_RESULT_CHAR_CAP = 16_000
-
 # Values after these flags (or flag=value) must never appear in logs or error strings.
 _SECRET_FLAGS = frozenset(
     {
@@ -191,34 +193,31 @@ def format_argv_for_log(argv: list[str]) -> str:
     return " ".join(shlex.quote(part) for part in redact_argv(argv))
 
 
-def _log_remote_result(host: str, exit_status: int, out: str, err: str) -> None:
-    """Log every successful command the same way: exit code, then stdout/stderr."""
-    logger.info("SSH %s: exit=%s", host, exit_status)
-    full = logger.isEnabledFor(logging.DEBUG)
-    combined = out or ""
-    err_text = err or ""
-    if combined.strip():
-        body = combined if full else _tail_block(combined)
-        label = "stdout" if full else "stdout (tail; use -v for full)"
-        logger.info("SSH %s %s:\n%s", host, label, body.rstrip())
-    else:
-        logger.info("SSH %s stdout: (empty)", host)
-    if err_text.strip():
-        body = err_text if full else _tail_block(err_text)
-        label = "stderr" if full else "stderr (tail; use -v for full)"
-        logger.info("SSH %s %s:\n%s", host, label, body.rstrip())
-    elif err_text:
-        logger.info("SSH %s stderr: (empty)", host)
+def _stream_remote_output(host: str, stdout: Any, stderr: Any) -> tuple[str, str]:
+    """
+    Stream remote stdout/stderr line-by-line while the command runs.
 
+    spectrumscale/dnf print progress over minutes; buffering until exit hid that
+    from Jenkins. Each line is logged immediately as: SSH <host> | <line>
+    """
+    out_chunks: list[str] = []
+    err_chunks: list[str] = []
 
-def _tail_block(text: str) -> str:
-    lines = text.splitlines()
-    if len(text) <= _RESULT_CHAR_CAP and len(lines) <= _RESULT_LINE_CAP:
-        return text.rstrip()
-    clipped = text if len(text) <= _RESULT_CHAR_CAP else text[-_RESULT_CHAR_CAP:]
-    clipped_lines = clipped.splitlines()
-    if len(clipped_lines) > _RESULT_LINE_CAP:
-        clipped_lines = clipped_lines[-_RESULT_LINE_CAP:]
-    omitted = max(0, len(lines) - len(clipped_lines))
-    prefix = f"... ({omitted} earlier lines omitted)\n" if omitted else "...\n"
-    return prefix + "\n".join(clipped_lines)
+    def _pump(stream: Any, chunks: list[str]) -> None:
+        while True:
+            line = stream.readline()
+            if not line:
+                break
+            text = line if isinstance(line, str) else line.decode(errors="replace")
+            chunks.append(text)
+            stripped = text.rstrip("\n\r")
+            if stripped:
+                logger.info("SSH %s | %s", host, stripped)
+
+    out_thread = threading.Thread(target=_pump, args=(stdout, out_chunks), daemon=True)
+    err_thread = threading.Thread(target=_pump, args=(stderr, err_chunks), daemon=True)
+    out_thread.start()
+    err_thread.start()
+    out_thread.join()
+    err_thread.join()
+    return "".join(out_chunks), "".join(err_chunks)

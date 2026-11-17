@@ -19,10 +19,11 @@ from framework.context.models import (
     NodeSpec,
     VolumeSpec,
 )
+from library.ibmcloud.ssh_keys import ibm_ssh_key_names
 
 ROOT = Path(__file__).resolve().parents[2]
 
-_IBM_KEYS = ("region", "vpc_name", "subnet_name", "security_group", "ssh_key_name", "zone")
+_IBM_KEYS = ("region", "vpc_name", "subnet_name", "security_group", "zone")
 _OS_KEYS = ("family", "package_manager", "major", "image_name")
 _SCALE_KEYS = (
     "version",
@@ -113,6 +114,10 @@ def _cluster(
     os_profile = _required_str(raw, "os_profile", cluster_id)
     scale_profile = scale_profile_override or _required_str(raw, "scale_profile", cluster_id)
     ibm = _profile(profiles, "ibm_cloud", infra_profile, _IBM_KEYS)
+    try:
+        ibm_ssh_key_names(ibm)
+    except ValueError as exc:
+        raise ContextError(f"{infra_profile}: {exc}") from exc
     os_cfg = _profile(profiles, "os", os_profile, _OS_KEYS)
     scale = _profile(profiles, "scale", scale_profile, _SCALE_KEYS)
     if scale["installer_source"] not in _INSTALLER_SOURCES:

@@ -10,10 +10,17 @@ class CloudIds:
     vpc_id: str
     subnet_id: str
     security_group_id: str
-    ssh_key_id: str
+    ssh_key_ids: tuple[str, ...]
     image_id: str
     zone: str
     resource_group_id: str
+
+    @property
+    def ssh_key_id(self) -> str:
+        """First IBM Cloud SSH key id (compat for callers that expect one)."""
+        if not self.ssh_key_ids:
+            raise ValueError("no IBM Cloud SSH key ids resolved")
+        return self.ssh_key_ids[0]
 
 
 @dataclass

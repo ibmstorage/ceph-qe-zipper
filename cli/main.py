@@ -46,6 +46,7 @@ def _deploy(args: Args) -> int:
             work_dir=work_dir,
             dry_run=args.dry_run,
             ssh_private_key=args.ssh_private_key,
+            ssh_public_keys=args.ssh_public_keys,
         )
     except (ContextError, ValueError, FileNotFoundError, RuntimeError) as exc:
         logger.error("%s", exc)

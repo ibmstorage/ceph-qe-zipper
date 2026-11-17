@@ -8,6 +8,7 @@ from pathlib import Path
 
 from framework.context.models import ClusterSpec, EnvContext
 from framework.context.run_manifest import env_work_root, write_run_manifest
+from helpers.authorized_keys import inject_authorized_keys, precheck_public_keys
 from helpers.ssh import CommandRunner, ParamikoRunner, RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
 from library.ibmcloud.provider import CloudProvider
@@ -28,6 +29,7 @@ def deploy_environment(
     runner: CommandRunner | None = None,
     dry_run: bool = False,
     ssh_private_key: str = "",
+    ssh_public_keys: list[str] | None = None,
 ) -> Path:
     """Provision VSIs, install Scale, run the toolkit, and write run.yaml."""
     if len(env.clusters) != 1:
@@ -38,10 +40,16 @@ def deploy_environment(
         spec.installer = _stub_installer(spec.installer)
     cloud = provider or _default_provider(spec, dry_run=dry_run)
     key = ssh_private_key or str(spec.resolved.get("ssh_private_key") or "")
+    # Fail before any IBM Cloud create if configured local .pub paths are missing.
+    operator_keys = _precheck_operator_ssh_keys(spec, key, ssh_public_keys)
     ssh = runner or _default_runner(key, dry_run=dry_run)
 
     provisioned = provision_cluster(env, cluster_id, cloud)
     apply_endpoints(spec, provisioned)
+    if operator_keys:
+        hosts = [node.private_ip for node in provisioned.nodes if node.private_ip]
+        hosts.extend(client.private_ip for client in provisioned.clients if client.private_ip)
+        inject_authorized_keys(hosts, operator_keys, ssh)
     prepare_nodes(spec, ssh)
     stage_installer(spec, ssh)
     execute_toolkit(spec, ssh)
@@ -82,6 +90,42 @@ def teardown_environment(
         FakeCloudProvider() if dry_run else IbmVpcProvider(ibm or {}, os_cfg or {}, api_key)
     )
     teardown_infra(env_name, cloud)
+
+
+def _configured_operator_key_paths(
+    spec: ClusterSpec,
+    ssh_public_keys: list[str] | None,
+) -> list[str]:
+    configured: list[str] = []
+    raw = spec.resolved.get("ssh_authorized_keys") or []
+    if isinstance(raw, list):
+        configured.extend(str(item) for item in raw if str(item).strip())
+    elif raw:
+        configured.append(str(raw))
+    for path in ssh_public_keys or []:
+        if path and path not in configured:
+            configured.append(path)
+    return configured
+
+
+def _precheck_operator_ssh_keys(
+    spec: ClusterSpec,
+    ssh_private_key: str,
+    ssh_public_keys: list[str] | None,
+) -> list[str]:
+    """Ensure every configured local .pub exists before cloud provisioning."""
+    configured = _configured_operator_key_paths(spec, ssh_public_keys)
+    lines = precheck_public_keys(configured=configured, private_key=ssh_private_key)
+    if not lines:
+        ibm = spec.resolved.get("ibm_cloud")
+        key_name = "ceph-qe-sa"
+        if isinstance(ibm, dict):
+            key_name = str(ibm.get("ssh_key_name") or key_name)
+        logger.info(
+            "No local SSH public keys configured; VSIs keep only the IBM Cloud key %s",
+            key_name,
+        )
+    return lines
 
 
 def _stub_installer(package):

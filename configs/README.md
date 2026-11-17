@@ -67,4 +67,6 @@ scale_installer:
 
 Optional `ssh_private_key` is the local path used to SSH into VSIs (must match the VPC key named in the ibm_cloud profile). Default when unset: `~/.ssh/id_rsa`.
 
+Optional `ssh_authorized_keys` is a list of local `.pub` files. After each VSI is up, deploy appends those keys to `/root/.ssh/authorized_keys` on every Scale node and client so your laptop can SSH even when the key is not registered in IBM Cloud. The sibling `<ssh_private_key>.pub` is added automatically when that file exists. CLI `--ssh-public-key` (repeatable) merges with this list.
+
 Copy `credentials.yaml.example` to `credentials.yaml`. The copy is gitignored. Context validation succeeds when the file is absent. Live deploy requires `accounts.ibm_qe.ibmcloud.api_key` and an installer location.

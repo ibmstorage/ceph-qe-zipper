@@ -55,10 +55,10 @@ def test_toolkit_argv_for_ha_context() -> None:
     assert [SCALE_BIN, "callhome", "disable"] in argv
     assert argv[-1] == [MM_BIN]
     nsd = [item for item in argv if item[1:3] == ["nsd", "add"]]
-    # Three NSD nodes × three data volumes each.
+    # Three NSD nodes × three data volumes each; nsd_access=local → no -s.
     assert len(nsd) == 9
-    assert "-s" in nsd[0]
-    assert "scale-n2" in nsd[0]
+    assert "-s" not in nsd[0]
+    assert nsd[0][nsd[0].index("-p") + 1] == "scale-n1"
     gui = [item for item in argv if item[:4] == [SCALE_BIN, "node", "add", "scale-n4"]]
     assert gui == [[SCALE_BIN, "node", "add", "scale-n4", "--quorum", "-a", "-g"]]
 

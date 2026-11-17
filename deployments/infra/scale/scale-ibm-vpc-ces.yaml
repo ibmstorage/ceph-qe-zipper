@@ -28,6 +28,8 @@ context:
       filesystem:
         name: scale_volume
         mount: /ibm/scale_volume
+        # local = shared-nothing VPC disks (primary-only NSDs). Use shared for dual-attach LUNs.
+        nsd_access: local
         data_replicas: 2
         metadata_replicas: 2
       services:

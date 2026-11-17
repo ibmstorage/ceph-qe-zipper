@@ -14,6 +14,12 @@ PROTOCOLS = ("nfs", "smb", "s3")
 
 NSD_USAGES = ("dataAndMetadata", "dataOnly", "metadataOnly")
 
+# How block devices are attached for NSD layout (not filesystem replica count).
+# local  = shared-nothing (one node owns the disk; no NSD -s)
+# shared = same LUN visible on primary + secondary (NSD -s allowed)
+NSD_ACCESS = ("local", "shared")
+
+
 DEFAULT_VOLUME_PROFILE = "10iops-tier"
 TIMEOUT_VSI_RUNNING = 900
 TIMEOUT_SSH = 600

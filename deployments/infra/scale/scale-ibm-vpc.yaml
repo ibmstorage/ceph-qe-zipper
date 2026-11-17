@@ -15,6 +15,7 @@ context:
       filesystem:
         name: scale_volume
         mount: /ibm/scale_volume
+        nsd_access: local
         data_replicas: 1
         metadata_replicas: 1
       services:

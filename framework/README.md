@@ -7,7 +7,7 @@ The framework loads contexts, drives deploy/teardown, and exposes pytest fixture
 | `context/loader.py` | YAML merge, IBM api_key resolution, shipped-config check |
 | `context/models.py` | `ClusterSpec`, `NodeSpec`, `CesSpec`, `FilesystemSpec` |
 | `context/validate.py` | Roles, protocols, replica placement |
-| `context/nsd.py` | Primary and secondary NSD layout |
+| `context/nsd.py` | NSD layout from `nsd_access` (`local` primary-only vs `shared` + secondary) |
 | `context/run_manifest.py` | Write/load `work/context/<env>/run.yaml` |
 | `platforms/scale/deployer.py` | Provision → bootstrap → toolkit → manifest |
 | `fixtures/` | `env_context`, `run_manifest` |

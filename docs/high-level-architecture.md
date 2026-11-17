@@ -18,7 +18,7 @@ library.scale.SpectrumScale  ->  helpers.ssh.CommandRunner
 High availability is fields on the spec:
 
 - Several protocol nodes and the same number of CES addresses
-- Each NSD has a primary and, when replicas are 2, a secondary in another failure group
+- Each NSD has a primary; a secondary (`-s`) is added only when `filesystem.nsd_access: shared` (dual-attach disks). IBM Cloud VPC uses `local` (shared-nothing): primary only, with filesystem replicas across failure groups
 - Quorum and manager roles are explicit in the HA example
 
 The same functions install a one-node layout. There is no second deployer.

@@ -18,7 +18,7 @@ Deploy order (maps to Install_IBM_Scale.md):
 2. `spectrumscale node add` once per node, with role flags from the spec
 3. `spectrumscale config protocols -e <comma-separated CES addresses>`
 4. `spectrumscale config gpfs -c <cluster name>`
-5. `spectrumscale nsd add -p <primary> -s <secondary> -u dataAndMetadata -fs <fs> -fg <group> <device>` (skips if the toolkit reports the device NSD already exists — continue-deploy)
+5. `spectrumscale nsd add -p <primary> [-s <secondary>] -u dataAndMetadata -fs <fs> -fg <group> <device>` — `-s` only when `filesystem.nsd_access: shared`; VPC `local` is primary-only (skips if the toolkit reports the device NSD already exists — continue-deploy)
 6. `spectrumscale config protocols -f <fs> -m <mount>`
 7. `spectrumscale enable` for each configured protocol (`nfs`, `smb`, `s3`)
 8. `spectrumscale callhome disable`
@@ -27,7 +27,7 @@ Deploy order (maps to Install_IBM_Scale.md):
 11. `spectrumscale deploy --precheck` then `spectrumscale deploy`
 12. `nsd list`, `filesystem list`, `config gpfs --list`, `mmgetcluster`
 
-Replica counts are checked in the context loader. A value of 2 requires two failure groups and a secondary NSD. The library does not send an undocumented replica flag.
+Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count. The library does not send an undocumented replica flag.
 
 These steps are not part of the sequence: CES address discovery by ping, a `cesip1` hosts alias, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
 

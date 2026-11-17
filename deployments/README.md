@@ -19,7 +19,8 @@ A context file is the scenario. Profiles fill in the lab. `ceph-zypper deploy --
 | `nodes[].data_volumes.capacity_gb` | Disk size |
 | `filesystem.name` | Filesystem name |
 | `filesystem.mount` | Absolute mount path |
-| `filesystem.data_replicas` | 1 or 2 |
+| `filesystem.nsd_access` | `local` (default; shared-nothing / one node owns each disk) or `shared` (same LUN on primary+secondary → NSD `-s`) |
+| `filesystem.data_replicas` | 1 or 2 (data copies across NSDs; independent of `nsd_access`) |
 | `filesystem.metadata_replicas` | 1 or 2 |
 | `services.ces.protocols` | `nfs`, `smb`, `s3` |
 | `services.ces.address_count` | Equal to the number of protocol nodes |
@@ -27,7 +28,7 @@ A context file is the scenario. Profiles fill in the lab. `ceph-zypper deploy --
 
 Exactly one node must include `admin`.
 
-When either replica count is 2, NSD volumes must sit in at least two failure groups, and each of those nodes must have an NSD partner in another group.
+When either replica count is 2, NSD volumes must sit in at least two failure groups. Set `nsd_access: shared` only when the same physical disk is visible on a secondary server; that mode also requires an NSD partner in another failure group. IBM Cloud VPC contexts use `nsd_access: local`.
 
 ## Client fields
 
@@ -71,6 +72,7 @@ context:
       filesystem:
         name: scale_volume
         mount: /ibm/scale_volume
+        nsd_access: local
         data_replicas: 2
         metadata_replicas: 2
       services:

@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from constants.defaults import NodeRole
+from constants.defaults import NSD_ACCESS, NodeRole
 from framework.context.errors import ContextError
 from framework.context.installer import resolve_installer
 from framework.context.models import (
@@ -144,11 +144,13 @@ def _cluster(
     nodes = tuple(
         _node(item, cluster_id) for item in _list(raw.get("nodes"), f"{cluster_id}.nodes")
     )
+    infra = str(raw.get("infra") or "ibm_cloud")
     filesystem = FilesystemSpec(
         name=str(filesystem_raw.get("name") or scale["volume_name"]),
         mount=str(filesystem_raw.get("mount") or scale["mount"]),
         data_replicas=int(filesystem_raw.get("data_replicas", 1)),
         metadata_replicas=int(filesystem_raw.get("metadata_replicas", 1)),
+        nsd_access=_nsd_access(filesystem_raw, cluster_id),
     )
     protocols = tuple(str(item) for item in ces_raw.get("protocols") or ())
     if "address_count" in ces_raw:
@@ -172,7 +174,7 @@ def _cluster(
         cluster_name=str(raw.get("cluster_name") or ""),
         cluster_name_suffix=str(scale["cluster_name_suffix"]),
         platform=str(raw.get("platform") or "scale"),
-        infra=str(raw.get("infra") or "ibm_cloud"),
+        infra=infra,
         resolved={
             "ibm_cloud": ibm,
             "os": os_cfg,
@@ -184,6 +186,25 @@ def _cluster(
             "rhsm": _resolve_rhsm(os_cfg, os_profile, secrets),
         },
     )
+
+
+def _nsd_access(filesystem_raw: dict[str, Any], cluster_id: str) -> str:
+    """
+    Disk attachment model for NSD ``-s``.
+
+    Explicit ``filesystem.nsd_access`` wins. Default is ``local`` (shared-nothing /
+    IBM Cloud VPC): primary-only NSDs. Set ``shared`` when the same LUN is visible
+    on a secondary server.
+    """
+    raw = filesystem_raw.get("nsd_access")
+    if raw is None or raw == "":
+        return "local"
+    value = str(raw).strip().lower()
+    if value not in NSD_ACCESS:
+        raise ContextError(
+            f"{cluster_id}: filesystem.nsd_access must be one of {NSD_ACCESS}, got {value!r}"
+        )
+    return value
 
 
 def _node(raw: object, cluster_id: str) -> NodeSpec:

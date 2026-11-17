@@ -41,3 +41,7 @@ work/context/{env-name}/
 ```
 
 `ceph-zypper deploy` writes `run.yaml` after provision and toolkit. `ceph-zypper teardown --level all` deletes IBM resources by env name prefix.
+
+## Docs with every change
+
+When you change a public surface, update the matching README or `docs/` page in the same change. Operator vs developer install lives in [docs/getting-started.md](docs/getting-started.md). Full mapping: [CONTRIBUTING.md](CONTRIBUTING.md#documentation-priority).

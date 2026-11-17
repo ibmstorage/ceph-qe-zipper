@@ -1,14 +1,31 @@
-# Docs sync
+---
+description: Documentation is mandatory with every public-surface change
+alwaysApply: true
+---
 
-When a public surface changes, update the matching README in the same change.
+# Docs sync (priority)
 
-| Area | README |
+Documentation is part of the definition of done. When a public surface changes, update the matching docs **in the same change**. Do not defer docs to a follow-up.
+
+Prefer updating docs in the same edit set as the code. Incomplete docs block the change.
+
+| Area | Update |
 |------|--------|
-| `configs/` | `configs/README.md` |
+| `configs/` | `configs/README.md`, `configs/credentials.yaml.example` when credentials fields change |
 | `deployments/` | `deployments/README.md` |
 | `framework/` | `framework/README.md` |
 | `library/` | `library/README.md` |
 | `workflows/` | `workflows/README.md` |
 | `tests/` | `tests/README.md` |
-| CLI or quickstart | root `README.md` |
+| CLI, install, quickstart | root `README.md`, `docs/getting-started.md` |
 | Layers or `work/` layout | `MODULES.md` |
+| Scale install / toolkit | `docs/scale-install.md` |
+| Inventory / teardown | `docs/inventory-and-teardown.md` |
+| CES protocols | `docs/ces-protocols.md` |
+| Product overview | `docs/storage-scale.md` |
+| Contributing / gate | `CONTRIBUTING.md` |
+
+Operator vs developer install must stay accurate in `README.md` and `docs/getting-started.md`:
+
+- Operators: `make install` only
+- Developers: `make install-dev`, then `make test-unit` / `make check`

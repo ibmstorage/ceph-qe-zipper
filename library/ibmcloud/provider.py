@@ -14,6 +14,9 @@ class CloudProvider(Protocol):
     def create_reserved_ip(self, name: str) -> tuple[str, str]:
         """Return (reserved_ip_id, address)."""
 
+    def find_reserved_ip_by_name(self, name: str) -> tuple[str, str] | None:
+        """Return (reserved_ip_id, address) when a reserved IP with this name exists."""
+
     def create_vsi(
         self,
         *,
@@ -27,6 +30,12 @@ class CloudProvider(Protocol):
         tags: dict[str, str],
     ) -> ProvisionedNode:
         """Create a VSI, wait until running, return ids and the private IP."""
+
+    def find_instance_by_name(self, name: str) -> ProvisionedNode | None:
+        """Return a running/starting instance with this name, or None."""
+
+    def wait_instance_running(self, instance_id: str, *, name: str = "") -> ProvisionedNode:
+        """Wait until the instance is running and return an updated node record."""
 
     def wait_ssh_ready(self, host: str, timeout: int = 600) -> None:
         """Block until TCP/22 accepts a connection."""

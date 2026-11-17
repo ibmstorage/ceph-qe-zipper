@@ -35,9 +35,15 @@ ceph-zypper run-tests \
 ceph-zypper teardown \
   --env-name my-run \
   --level all
+
+# Progress: plan + preflight, parallel VSI create, status/SSH wait logs
+# Default reuses matching VSI/IP names (continue). --fresh tears down then recreates.
+# -v for DEBUG; --log-file writes the same stream to disk
+ceph-zypper deploy ... -v --log-file work/context/my-run/deploy.log
+ceph-zypper deploy ... --fresh
 ```
 
-Live deploy: create tagged VSIs and reserved IPs → SSH OS prereqs → copy the installer onto the admin node (from this machine when the path is local, or from NFS/HTTP) → silent install → `spectrumscale` toolkit → write `work/context/<env>/run.yaml`. Teardown `--level all` deletes resources whose names start with the env prefix.
+Live deploy: plan/preflight → create tagged VSIs in parallel (or reuse existing names) → inject local SSH pubs → OS prereqs → copy the installer onto the admin node → silent install → `spectrumscale` toolkit → write `work/context/<env>/run.yaml`. `--fresh` deletes `{env}-*` first. Teardown `--level all` deletes resources whose names start with the env prefix.
 
 ## Install
 

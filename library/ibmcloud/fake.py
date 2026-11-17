@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from constants.defaults import TAG_ROLE
 from library.ibmcloud.types import CloudIds, ProvisionedNode
 
@@ -16,6 +18,7 @@ class FakeCloudProvider:
         self.deleted_instances: list[str] = []
         self.deleted_ips: list[str] = []
         self._ip_seq = 10
+        self._lock = threading.Lock()
         self._ids = CloudIds(
             vpc_id="vpc-1",
             subnet_id="subnet-1",
@@ -30,11 +33,20 @@ class FakeCloudProvider:
         return self._ids
 
     def create_reserved_ip(self, name: str) -> tuple[str, str]:
-        self._ip_seq += 1
-        address = f"10.240.0.{self._ip_seq}"
-        rip_id = f"rip-{name}"
-        self.reserved_ips[rip_id] = address
-        return rip_id, address
+        with self._lock:
+            self._ip_seq += 1
+            address = f"10.240.0.{self._ip_seq}"
+            rip_id = f"rip-{name}"
+            self.reserved_ips[rip_id] = address
+            return rip_id, address
+
+    def find_reserved_ip_by_name(self, name: str) -> tuple[str, str] | None:
+        with self._lock:
+            rip_id = f"rip-{name}"
+            address = self.reserved_ips.get(rip_id)
+            if address is None:
+                return None
+            return rip_id, address
 
     def create_vsi(
         self,
@@ -49,23 +61,39 @@ class FakeCloudProvider:
         tags: dict[str, str],
     ) -> ProvisionedNode:
         del profile, image_id, zone, volume_capacity_gb
-        address = self.reserved_ips[reserved_ip_id]
-        volume_ids = tuple(f"vol-{name}-{index}" for index in range(volume_count))
-        for volume_id in volume_ids:
-            self.volumes[volume_id] = name
-        devices = tuple(f"/dev/vd{chr(ord('b') + index)}" for index in range(volume_count))
-        node = ProvisionedNode(
-            node_id=tags.get("node-id", name),
-            name=name,
-            instance_id=f"ins-{name}",
-            private_ip=address,
-            reserved_ip_id=reserved_ip_id,
-            role=tags.get(TAG_ROLE, "scale"),
-            volume_ids=volume_ids,
-            devices=devices,
-        )
-        self.instances[node.instance_id] = node
-        return node
+        with self._lock:
+            address = self.reserved_ips[reserved_ip_id]
+            volume_ids = tuple(f"vol-{name}-{index}" for index in range(volume_count))
+            for volume_id in volume_ids:
+                self.volumes[volume_id] = name
+            devices = tuple(f"/dev/vd{chr(ord('b') + index)}" for index in range(volume_count))
+            node = ProvisionedNode(
+                node_id=tags.get("node-id", name),
+                name=name,
+                instance_id=f"ins-{name}",
+                private_ip=address,
+                reserved_ip_id=reserved_ip_id,
+                role=tags.get(TAG_ROLE, "scale"),
+                volume_ids=volume_ids,
+                devices=devices,
+            )
+            self.instances[node.instance_id] = node
+            return node
+
+    def find_instance_by_name(self, name: str) -> ProvisionedNode | None:
+        with self._lock:
+            for node in self.instances.values():
+                if node.name == name:
+                    return node
+            return None
+
+    def wait_instance_running(self, instance_id: str, *, name: str = "") -> ProvisionedNode:
+        del name
+        with self._lock:
+            node = self.instances.get(instance_id)
+            if node is None:
+                raise RuntimeError(f"unknown instance {instance_id}")
+            return node
 
     def wait_ssh_ready(self, host: str, timeout: int = 600) -> None:
         del host, timeout

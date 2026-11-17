@@ -7,7 +7,14 @@ import socket
 import time
 from typing import Any
 
-from constants.defaults import DEFAULT_VOLUME_PROFILE, TAG_ROLE, TIMEOUT_VSI_RUNNING
+from constants.defaults import (
+    DEFAULT_VOLUME_PROFILE,
+    SSH_POLL_INTERVAL,
+    TAG_ROLE,
+    TIMEOUT_SSH,
+    TIMEOUT_VSI_RUNNING,
+    VSI_POLL_INTERVAL,
+)
 from library.ibmcloud.ssh_keys import ibm_ssh_key_names
 from library.ibmcloud.types import CloudIds, ProvisionedNode
 
@@ -123,6 +130,48 @@ class IbmVpcProvider:
             raise RuntimeError(f"reserved IP {name} has no address")
         return rip_id, address
 
+    def find_reserved_ip_by_name(self, name: str) -> tuple[str, str] | None:
+        client = self._ensure_client()
+        ids = self.lookup()
+        unset = "0.0.0.0"  # nosec B104
+        for item in (
+            client.list_subnet_reserved_ips(ids.subnet_id).get_result().get("reserved_ips", [])
+        ):
+            if str(item.get("name") or "") != name:
+                continue
+            rip_id = str(item["id"])
+            address = str(item.get("address") or "")
+            if not address or address == unset:
+                response = client.get_subnet_reserved_ip(ids.subnet_id, rip_id).get_result()
+                address = str(response.get("address") or "")
+            if not address or address == unset:
+                raise RuntimeError(f"reserved IP {name} exists but has no address yet")
+            return rip_id, address
+        return None
+
+    def find_instance_by_name(self, name: str) -> ProvisionedNode | None:
+        client = self._ensure_client()
+        for item in client.list_instances().get_result().get("instances", []):
+            if str(item.get("name") or "") != name:
+                continue
+            status = str(item.get("status") or "")
+            if status == "failed":
+                raise RuntimeError(
+                    f"VSI {name} exists in failed state; "
+                    "run deploy --fresh or teardown --level all, then retry"
+                )
+            if status in {"deleting", "offline"}:
+                raise RuntimeError(
+                    f"VSI {name} exists with status={status}; "
+                    "wait, or run deploy --fresh / teardown --level all"
+                )
+            return self._node_from_instance(item, reserved_ip_id="")
+        return None
+
+    def wait_instance_running(self, instance_id: str, *, name: str = "") -> ProvisionedNode:
+        running = self._wait_running(instance_id, name=name)
+        return self._node_from_instance(running, reserved_ip_id="")
+
     def create_vsi(
         self,
         *,
@@ -168,58 +217,121 @@ class IbmVpcProvider:
                 }
                 for index in range(volume_count)
             ]
+        logger.info(
+            "Creating VSI %s profile=%s volumes=%s zone=%s",
+            name,
+            profile,
+            volume_count,
+            zone,
+        )
         created = client.create_instance(prototype).get_result()
         instance_id = str(created["id"])
         self._tag_instance(instance_id, tags)
-        running = self._wait_running(instance_id)
+        running = self._wait_running(instance_id, name=name)
+        node = self._node_from_instance(
+            running,
+            reserved_ip_id=reserved_ip_id,
+            node_id=tags.get("node-id", name),
+            role=tags.get(TAG_ROLE, "scale"),
+        )
+        logger.info(
+            "VSI %s running instance_id=%s private_ip=%s",
+            name,
+            node.instance_id,
+            node.private_ip,
+        )
+        return node
+
+    def _node_from_instance(
+        self,
+        instance: dict[str, Any],
+        *,
+        reserved_ip_id: str,
+        node_id: str = "",
+        role: str = "scale",
+    ) -> ProvisionedNode:
+        name = str(instance.get("name") or "")
         address = str(
-            running.get("primary_network_interface", {}).get("primary_ip", {}).get("address") or ""
+            instance.get("primary_network_interface", {}).get("primary_ip", {}).get("address") or ""
+        )
+        rip = reserved_ip_id or str(
+            instance.get("primary_network_interface", {}).get("primary_ip", {}).get("id") or ""
         )
         volume_ids = tuple(
             str(item.get("volume", {}).get("id") or "")
-            for item in running.get("volume_attachments", [])
+            for item in instance.get("volume_attachments", [])
             if not item.get("volume", {}).get("name", "").endswith("-boot")
             and item.get("type") != "boot"
         )
         volume_ids = tuple(item for item in volume_ids if item)
         return ProvisionedNode(
-            node_id=tags.get("node-id", name),
+            node_id=node_id or name,
             name=name,
-            instance_id=instance_id,
+            instance_id=str(instance["id"]),
             private_ip=address,
-            reserved_ip_id=reserved_ip_id,
-            role=tags.get(TAG_ROLE, "scale"),
+            reserved_ip_id=rip,
+            role=role,
             volume_ids=volume_ids,
         )
 
-    def _wait_running(self, instance_id: str) -> dict[str, Any]:
+    def _wait_running(self, instance_id: str, *, name: str = "") -> dict[str, Any]:
         client = self._ensure_client()
+        label = name or instance_id
         start = time.time()
+        last_status = ""
+        last_progress_log = 0.0
         while True:
             response = client.get_instance(instance_id).get_result()
-            status = response.get("status")
+            status = str(response.get("status") or "")
+            if status != last_status:
+                logger.info("%s status=%s", label, status or "(unknown)")
+                last_status = status
             if status == "running":
                 running: dict[str, Any] = response
                 return running
             if status == "failed":
-                raise RuntimeError(f"VSI {instance_id} failed")
-            if time.time() - start > TIMEOUT_VSI_RUNNING:
-                raise TimeoutError(f"VSI {instance_id} not running after {TIMEOUT_VSI_RUNNING}s")
-            time.sleep(15)
+                raise RuntimeError(f"VSI {label} ({instance_id}) failed")
+            elapsed = time.time() - start
+            if elapsed > TIMEOUT_VSI_RUNNING:
+                raise TimeoutError(
+                    f"VSI {label} ({instance_id}) not running after {TIMEOUT_VSI_RUNNING}s "
+                    f"(last status={status or 'unknown'})"
+                )
+            if elapsed - last_progress_log >= 60:
+                logger.info(
+                    "Still waiting for %s to reach running (%ss elapsed, status=%s)",
+                    label,
+                    int(elapsed),
+                    status or "unknown",
+                )
+                last_progress_log = elapsed
+            time.sleep(VSI_POLL_INTERVAL)
 
     def _tag_instance(self, instance_id: str, tags: dict[str, str]) -> None:
         # IBM VPC user tags are attached via the Global Tagging API when available.
         # Resource names also encode env/cluster for list-by-name teardown fallback.
         logger.info("Tagged instance %s with %s", instance_id, tags)
 
-    def wait_ssh_ready(self, host: str, timeout: int = 600) -> None:
+    def wait_ssh_ready(self, host: str, timeout: int = TIMEOUT_SSH) -> None:
+        logger.info("Waiting for SSH on %s (timeout=%ss)", host, timeout)
         start = time.time()
+        last_log = 0.0
         while time.time() - start < timeout:
             try:
                 with socket.create_connection((host, 22), timeout=5):
+                    logger.info("SSH ready on %s", host)
                     return
-            except OSError:
-                time.sleep(10)
+            except OSError as exc:
+                elapsed = time.time() - start
+                if elapsed - last_log >= 30:
+                    logger.info(
+                        "Still waiting for SSH on %s (%ss elapsed: %s)",
+                        host,
+                        int(elapsed),
+                        exc,
+                    )
+                    last_log = elapsed
+                time.sleep(SSH_POLL_INTERVAL)
         raise TimeoutError(f"SSH port on {host} not open after {timeout}s")
 
     def list_by_tag(self, env_name: str) -> dict[str, list[str]]:

@@ -25,6 +25,9 @@ class Args:
     ssh_private_key: str = ""
     ssh_public_keys: list[str] = field(default_factory=list)
     dry_run: bool = False
+    fresh: bool = False
+    verbose: bool = False
+    log_file: str = ""
     pytest_args: list[str] = field(default_factory=list)
 
 
@@ -66,6 +69,14 @@ def parse_args(argv: list[str] | None = None) -> Args:
         action="store_true",
         help="Use FakeCloudProvider and RecordingRunner; no IBM Cloud or SSH calls",
     )
+    deploy.add_argument(
+        "--fresh",
+        action="store_true",
+        help=(
+            "Tear down env-name resources first, then create a new cluster. "
+            "Without this flag, deploy reuses matching VSI/IP names and continues."
+        ),
+    )
 
     tests = sub.add_parser("run-tests", help="Run pytest against an environment.")
     _add_common(tests)
@@ -102,6 +113,9 @@ def parse_args(argv: list[str] | None = None) -> Args:
         ssh_private_key=str(getattr(known, "ssh_private_key", "") or ""),
         ssh_public_keys=[str(item) for item in (getattr(known, "ssh_public_keys", None) or [])],
         dry_run=bool(getattr(known, "dry_run", False)),
+        fresh=bool(getattr(known, "fresh", False)),
+        verbose=bool(getattr(known, "verbose", False)),
+        log_file=str(getattr(known, "log_file", "") or ""),
         pytest_args=extra,
     )
 
@@ -110,6 +124,17 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--context", default="", help="Deployment YAML under deployments/")
     parser.add_argument("--configuration", default="", help="Profile file")
     parser.add_argument("--credentials", default="", help="Credentials YAML")
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="DEBUG logging on the console (and log file when --log-file is set)",
+    )
+    parser.add_argument(
+        "--log-file",
+        default="",
+        help="Also write logs to this file path",
+    )
     parser.add_argument(
         "--scale-profile",
         default="",

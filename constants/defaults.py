@@ -18,6 +18,9 @@ DEFAULT_VOLUME_PROFILE = "10iops-tier"
 TIMEOUT_VSI_RUNNING = 900
 TIMEOUT_SSH = 600
 SSH_POLL_INTERVAL = 10
+VSI_POLL_INTERVAL = 15
+# Parallel create/SSH wait workers for Scale + client VSIs.
+PROVISION_MAX_WORKERS = 8
 
 
 class NodeRole(enum.StrEnum):

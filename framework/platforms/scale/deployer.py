@@ -9,6 +9,7 @@ from pathlib import Path
 from framework.context.models import ClusterSpec, EnvContext
 from framework.context.run_manifest import env_work_root, write_run_manifest
 from helpers.authorized_keys import inject_authorized_keys, precheck_public_keys
+from helpers.preflight import preflight_before_provision
 from helpers.ssh import CommandRunner, ParamikoRunner, RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
 from library.ibmcloud.provider import CloudProvider
@@ -29,23 +30,48 @@ def deploy_environment(
     provider: CloudProvider | None = None,
     runner: CommandRunner | None = None,
     dry_run: bool = False,
+    fresh: bool = False,
     ssh_private_key: str = "",
     ssh_public_keys: list[str] | None = None,
 ) -> Path:
-    """Provision VSIs, install Scale, run the toolkit, and write run.yaml."""
+    """Provision VSIs, install Scale, run the toolkit, and write run.yaml.
+
+    Default continues an env: matching VSI/IP names are reused. ``fresh=True``
+    deletes resources named ``{env}-*`` first, then creates everything new.
+    """
     if len(env.clusters) != 1:
         raise ValueError("v1 deploy supports exactly one cluster per context")
     cluster_id = next(iter(env.clusters))
     spec = env.clusters[cluster_id]
     if dry_run:
         spec.installer = _stub_installer(spec.installer)
-    cloud = provider or _default_provider(spec, dry_run=dry_run)
+    cloud_provider = provider or _default_provider(spec, dry_run=dry_run)
     key = ssh_private_key or str(spec.resolved.get("ssh_private_key") or "")
     # Fail before any IBM Cloud create if configured local .pub paths are missing.
     operator_keys = _precheck_operator_ssh_keys(spec, key, ssh_public_keys)
     ssh = runner or _default_runner(key, dry_run=dry_run)
 
-    provisioned = provision_cluster(env, cluster_id, cloud)
+    if fresh:
+        logger.info(
+            "Fresh deploy: tearing down existing resources for env=%s before create",
+            env.env_name,
+        )
+        teardown_infra(env.env_name, cloud_provider)
+
+    cloud_ids = preflight_before_provision(
+        env,
+        cluster_id,
+        cloud_provider,
+        dry_run=dry_run,
+        ssh_private_key=key,
+    )
+    provisioned = provision_cluster(
+        env,
+        cluster_id,
+        cloud_provider,
+        cloud=cloud_ids,
+        reuse=not fresh,
+    )
     apply_endpoints(spec, provisioned)
     if operator_keys:
         hosts = [node.private_ip for node in provisioned.nodes if node.private_ip]

@@ -39,7 +39,12 @@ Applications do not talk to NSD disks. They use one of these access paths.
 | **Remote mount** | Another Scale cluster | The owning cluster authorizes the remote cluster, which then mounts the file system. |
 | **AFM** | A cache cluster | Active File Management keeps a cache of a home file system, including across a wide-area link. |
 
-The tests in this repository use the protocol path. A client VSI mounts NFS or SMB at the CES address. It does not join the Scale cluster.
+This repository exercises two consume paths on **separate** VSIs:
+
+- **CES protocol client** (`clients.*.access: protocol`) — mounts NFS/SMB at a CES address (not a node primary IP).
+- **Scale client** (`clients.*.access: gpfs`) — joins the cluster and uses the GPFS POSIX mount.
+
+Do not NFS-mount the same filesystem from a host that already has it via GPFS.
 
 ## Release builds and dev builds
 

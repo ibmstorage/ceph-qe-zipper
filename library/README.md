@@ -3,10 +3,11 @@
 | Path | Role |
 |------|------|
 | `scale/spectrumscale.py` | Installation-toolkit verbs |
-| `scale/mm.py` | `mmgetcluster`, `mmces`, `mmnfs`, `mmuserauth` |
+| `scale/paths.py` | Absolute `spectrumscale` / `mm*` paths after install (no bare-name fallback) |
+| `scale/mm.py` | `mmlscluster`, `mmchfs` / `mmrestripefs` / `mmlsfs` (replicas), `mmces`, `mmnfs`, `mmuserauth` |
 | `os/prereqs.py` | Prerequisite package names for a kernel release |
 | `ibmcloud/provider.py` | `CloudProvider` protocol |
-| `ibmcloud/vpc_api.py` | Live IBM VPC create/delete (lazy SDK imports) |
+| `ibmcloud/vpc_api.py` | Live IBM VPC create (VNI) / wait-delete; CES secondary bind + IP spoofing |
 | `ibmcloud/fake.py` | In-memory provider for unit tests and `--dry-run` |
 
 Add a verb by adding a method that builds one argv list and a unit test that asserts that list. Do not add a method that accepts arbitrary flags.

@@ -1,8 +1,8 @@
-"""Shape checks for a cluster spec. Replica 2 is a placement rule, not an extra CLI flag."""
+"""Shape checks for a cluster spec. Replica count and nsd_access are separate knobs."""
 
 from __future__ import annotations
 
-from constants.defaults import PROTOCOLS, NodeRole
+from constants.defaults import CLIENT_ACCESS, NSD_ACCESS, PROTOCOLS, NodeRole
 from framework.context.errors import ContextError
 from framework.context.models import ClusterSpec, EnvContext
 from framework.context.nsd import build_nsds
@@ -70,6 +70,11 @@ def _validate_filesystem(spec: ClusterSpec) -> None:
     ):
         if value not in (1, 2):
             raise ContextError(f"{spec.cluster_id}: {label} must be 1 or 2")
+    if fs.nsd_access not in NSD_ACCESS:
+        raise ContextError(
+            f"{spec.cluster_id}: filesystem.nsd_access must be one of {NSD_ACCESS}, "
+            f"got {fs.nsd_access!r}"
+        )
 
 
 def _validate_ces(spec: ClusterSpec) -> None:
@@ -91,16 +96,23 @@ def _validate_ces(spec: ClusterSpec) -> None:
 
 
 def _validate_replication(spec: ClusterSpec) -> None:
-    """Replica 2 needs two failure groups and a secondary NSD server. No invented CLI flag."""
-    if spec.filesystem.data_replicas == 1 and spec.filesystem.metadata_replicas == 1:
-        return
-    nsd_groups = {
-        node.failure_group for node in spec.nodes if NodeRole.NSD in node.roles and node.volumes
-    }
-    if len(nsd_groups) < 2:
-        raise ContextError(
-            f"{spec.cluster_id}: replicas of 2 require NSD volumes in at least two failure groups"
-        )
+    """
+    Replica 2 needs NSD volumes in at least two failure groups (data placement).
+
+    NSD ``-s`` is controlled only by ``filesystem.nsd_access: shared``, not by
+    replica count. Shared-nothing (local) keeps primary-only NSDs.
+    """
+    need_replica_fgs = spec.filesystem.data_replicas > 1 or spec.filesystem.metadata_replicas > 1
+    if need_replica_fgs:
+        nsd_groups = {
+            node.failure_group for node in spec.nodes if NodeRole.NSD in node.roles and node.volumes
+        }
+        if len(nsd_groups) < 2:
+            raise ContextError(
+                f"{spec.cluster_id}: replicas of 2 require NSD volumes in at least "
+                "two failure groups"
+            )
+    # Shared LUNs need a partner FG so build_nsds can set -s; local skips -s.
     build_nsds(spec)
 
 
@@ -113,6 +125,18 @@ def _validate_client(client: object) -> None:
         raise ContextError(f"{client.client_id}: infra must be ibm_cloud")
     if client.count < 1:
         raise ContextError(f"{client.client_id}: count must be >= 1")
+    if client.access not in CLIENT_ACCESS:
+        raise ContextError(
+            f"{client.client_id}: access must be one of {CLIENT_ACCESS}, got {client.access!r}"
+        )
     unknown = [protocol for protocol in client.protocols if protocol not in PROTOCOLS]
     if unknown:
         raise ContextError(f"{client.client_id}: unsupported protocols {unknown}")
+    if client.access == "gpfs" and client.protocols:
+        raise ContextError(
+            f"{client.client_id}: access=gpfs must not list CES protocols "
+            "(use a separate protocol client for NFS/SMB)"
+        )
+    if client.access == "protocol" and not client.protocols:
+        # Allowed: provision a protocol-shaped VSI without exercising protocols yet.
+        pass

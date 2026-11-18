@@ -20,15 +20,25 @@
 
 ## os
 
+Lab-specific image profiles live under `os` in `configuration.yaml`. Shared per-major RHSM data lives in [`configs/os/`](os/) as `rhel-9.yaml`, `rhel-10.yaml`, and so on.
+
 | Field | Required | Meaning |
 |-------|----------|---------|
 | `family` | yes | `rhel` in v1 |
 | `package_manager` | yes | `dnf`, `yum`, or `zypper` |
-| `major` | yes | OS major version |
+| `major` | yes | OS major version. Selects `configs/os/rhel-<major>.yaml` when `release` is omitted. |
+| `release` | no | Catalog id such as `rhel-9` → `configs/os/rhel-9.yaml`. Overrides the default `family-major` name. |
 | `minor` | no | OS minor version. Lab image is 9.8. |
 | `image_name` | yes | VPC custom image name. Lab value: `rhel-98-server-amd64-kvm`. |
 | `image_resource_group` | no | Resource group of that image. Lab value: `qe` (not `qe-infra`). |
 | `image_region` | no | Region where the image is registered. Lab value: `eu-de`. |
+| `subscription.enabled` | no | When `true`, register each Scale node with `subscription-manager` before `dnf`. Needed for RHEL BYOL images with empty yum repos. |
+| `subscription.repos` | no | RHSM repository ids to `--enable`. When omitted and enabled, loaded from `configs/os/<release>.yaml`. |
+| `subscription.auto_attach` | no | Run `subscription-manager attach --auto` / `--auto-attach` on username/password register (default `true`). Activation keys usually attach themselves. |
+
+To target another RHEL major: add or edit `configs/os/rhel-<N>.yaml`, add an `os.rhelN-default` profile with that `major` and image, then set `os_profile` in the deployment YAML.
+
+RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). Do not put passwords or activation keys in `configuration.yaml`.
 
 ## scale
 

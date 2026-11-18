@@ -22,14 +22,34 @@ ibm_cloud:
     zone: ""
 
 os:
+  # Lab image + minor live here. RHSM repo ids come from configs/os/rhel-<major>.yaml
+  # via major (or optional release: rhel-9). Switch versions by adding another profile
+  # that points at a different image and major, then set os_profile in the deployment.
   rhel9-default:
     family: rhel
     package_manager: dnf
     major: 9
+    # release: rhel-9   # optional; defaults to family-major → configs/os/rhel-9.yaml
     minor: 8
     image_name: rhel-98-server-amd64-kvm
     image_resource_group: qe
     image_region: eu-de
+    # BYOL images often ship with empty /etc/yum.repos.d. Enable RHSM before dnf.
+    # Secrets stay in credentials.yaml under rhel_subscription.
+    subscription:
+      enabled: true
+      auto_attach: true
+  # Example for a future RHEL 10 image (uncomment and set image_name when available):
+  # rhel10-default:
+  #   family: rhel
+  #   package_manager: dnf
+  #   major: 10
+  #   image_name: rhel-10-server-amd64-kvm
+  #   image_resource_group: qe
+  #   image_region: eu-de
+  #   subscription:
+  #     enabled: true
+  #     auto_attach: true
 
 scale:
   scale-6.0-toolkit:

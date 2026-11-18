@@ -16,6 +16,7 @@ from helpers.authorized_keys import (
 )
 from helpers.ssh import RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
+from tests.unit.support import write_test_credentials
 
 HA = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
 
@@ -58,6 +59,7 @@ def test_deploy_fails_before_provision_when_public_key_missing(tmp_path: Path) -
     env = load_env_context(
         HA,
         env_name="ssh-missing",
+        credentials=write_test_credentials(tmp_path),
         installer_export="nfs.lab.example:/export/scale",
     )
     cloud = FakeCloudProvider()
@@ -90,6 +92,7 @@ def test_deploy_installs_local_public_keys_on_all_hosts(tmp_path: Path) -> None:
     env = load_env_context(
         HA,
         env_name="ssh-keys",
+        credentials=write_test_credentials(tmp_path),
         installer_export="nfs.lab.example:/export/scale",
     )
     cloud = FakeCloudProvider()
@@ -105,4 +108,4 @@ def test_deploy_installs_local_public_keys_on_all_hosts(tmp_path: Path) -> None:
     expected = {node.private_ip for node in cloud.instances.values()}
     uploaded_hosts = {host for host, _local, _remote in runner.uploads}
     assert expected <= uploaded_hosts
-    assert len(expected) == 5  # 4 scale + 1 client
+    assert len(expected) == 6  # 4 scale + protocol client + gpfs client

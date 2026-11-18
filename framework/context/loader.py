@@ -7,7 +7,7 @@ from typing import Any
 
 import yaml
 
-from constants.defaults import NodeRole
+from constants.defaults import NSD_ACCESS, NodeRole
 from framework.context.errors import ContextError
 from framework.context.installer import resolve_installer
 from framework.context.models import (
@@ -20,6 +20,8 @@ from framework.context.models import (
     VolumeSpec,
 )
 from library.ibmcloud.ssh_keys import ibm_ssh_key_names
+from library.os.releases import subscription_repos_for_os
+from library.os.subscription import RhsmSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -142,11 +144,13 @@ def _cluster(
     nodes = tuple(
         _node(item, cluster_id) for item in _list(raw.get("nodes"), f"{cluster_id}.nodes")
     )
+    infra = str(raw.get("infra") or "ibm_cloud")
     filesystem = FilesystemSpec(
         name=str(filesystem_raw.get("name") or scale["volume_name"]),
         mount=str(filesystem_raw.get("mount") or scale["mount"]),
         data_replicas=int(filesystem_raw.get("data_replicas", 1)),
         metadata_replicas=int(filesystem_raw.get("metadata_replicas", 1)),
+        nsd_access=_nsd_access(filesystem_raw, cluster_id),
     )
     protocols = tuple(str(item) for item in ces_raw.get("protocols") or ())
     if "address_count" in ces_raw:
@@ -170,7 +174,7 @@ def _cluster(
         cluster_name=str(raw.get("cluster_name") or ""),
         cluster_name_suffix=str(scale["cluster_name_suffix"]),
         platform=str(raw.get("platform") or "scale"),
-        infra=str(raw.get("infra") or "ibm_cloud"),
+        infra=infra,
         resolved={
             "ibm_cloud": ibm,
             "os": os_cfg,
@@ -179,8 +183,28 @@ def _cluster(
             "api_key": _ibm_api_key(secrets, ibm),
             "ssh_private_key": _ssh_private_key(secrets),
             "ssh_authorized_keys": _ssh_authorized_keys(secrets),
+            "rhsm": _resolve_rhsm(os_cfg, os_profile, secrets),
         },
     )
+
+
+def _nsd_access(filesystem_raw: dict[str, Any], cluster_id: str) -> str:
+    """
+    Disk attachment model for NSD ``-s``.
+
+    Explicit ``filesystem.nsd_access`` wins. Default is ``local`` (shared-nothing /
+    IBM Cloud VPC): primary-only NSDs. Set ``shared`` when the same LUN is visible
+    on a secondary server.
+    """
+    raw = filesystem_raw.get("nsd_access")
+    if raw is None or raw == "":
+        return "local"
+    value = str(raw).strip().lower()
+    if value not in NSD_ACCESS:
+        raise ContextError(
+            f"{cluster_id}: filesystem.nsd_access must be one of {NSD_ACCESS}, got {value!r}"
+        )
+    return value
 
 
 def _node(raw: object, cluster_id: str) -> NodeSpec:
@@ -210,12 +234,21 @@ def _node(raw: object, cluster_id: str) -> NodeSpec:
 def _client(client_id: str, raw: dict[str, Any], profiles: dict[str, Any]) -> ClientSpec:
     os_profile = _required_str(raw, "os_profile", client_id)
     _profile(profiles, "os", os_profile, _OS_KEYS)
+    protocols = tuple(str(item) for item in raw.get("protocols") or ())
+    access_raw = str(raw.get("access") or "").strip().lower()
+    if access_raw:
+        access = access_raw
+    elif protocols:
+        access = "protocol"
+    else:
+        access = "protocol"
     return ClientSpec(
         client_id=client_id,
         infra=str(raw.get("infra") or ""),
         os_profile=os_profile,
         count=int(raw.get("count", 0)),
-        protocols=tuple(str(item) for item in raw.get("protocols") or ()),
+        protocols=protocols,
+        access=access,
     )
 
 
@@ -295,6 +328,46 @@ def _ssh_authorized_keys(secrets: dict[str, Any]) -> list[str]:
     if isinstance(value, list):
         return [str(item) for item in value if str(item).strip()]
     raise ContextError("ssh_authorized_keys must be a string or list of paths")
+
+
+def _resolve_rhsm(
+    os_cfg: dict[str, Any],
+    os_profile: str,
+    secrets: dict[str, Any],
+) -> RhsmSpec:
+    """Merge os.subscription with credentials rhel_subscription."""
+    block = os_cfg.get("subscription")
+    if block is None:
+        return RhsmSpec(enabled=False)
+    if not isinstance(block, dict):
+        raise ContextError(f"{os_profile}: subscription must be a mapping")
+    enabled = bool(block.get("enabled", False))
+    repos_raw = block.get("repos")
+    if repos_raw is None and enabled:
+        try:
+            repos = subscription_repos_for_os(os_cfg)
+        except (TypeError, ValueError, FileNotFoundError) as exc:
+            raise ContextError(
+                f"{os_profile}: cannot resolve RHSM repos from configs/os "
+                f"(set subscription.repos, release:, or major): {exc}"
+            ) from exc
+    elif repos_raw is None:
+        repos = ()
+    elif isinstance(repos_raw, list):
+        repos = tuple(str(item) for item in repos_raw if str(item).strip())
+    else:
+        raise ContextError(f"{os_profile}: subscription.repos must be a list")
+    creds = secrets.get("rhel_subscription")
+    creds_map = creds if isinstance(creds, dict) else {}
+    return RhsmSpec(
+        enabled=enabled,
+        org_id=str(creds_map.get("org_id") or block.get("org_id") or ""),
+        activation_key=str(creds_map.get("activation_key") or ""),
+        username=str(creds_map.get("username") or ""),
+        password=str(creds_map.get("password") or ""),
+        repos=repos,
+        auto_attach=bool(block.get("auto_attach", True)),
+    )
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:

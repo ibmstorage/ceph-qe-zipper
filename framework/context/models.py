@@ -47,6 +47,8 @@ class FilesystemSpec:
     mount: str
     data_replicas: int = 1
     metadata_replicas: int = 1
+    # local = node-local disks (VPC shared-nothing); shared = dual-attached LUNs.
+    nsd_access: str = "local"
 
 
 @dataclass
@@ -64,6 +66,8 @@ class ClientSpec:
     os_profile: str
     count: int
     protocols: tuple[str, ...]
+    # protocol = CES NFS/SMB/S3 client VSI; gpfs = Scale client join + POSIX.
+    access: str = "protocol"
 
 
 @dataclass

@@ -12,12 +12,30 @@ TEARDOWN_LEVELS = ("ces", "scale", "all")
 
 PROTOCOLS = ("nfs", "smb", "s3")
 
+# How a client VSI consumes the cluster (never both on one host).
+# protocol = CES NFS/SMB/S3; gpfs = Scale client join + POSIX mount.
+CLIENT_ACCESS = ("protocol", "gpfs")
+
 NSD_USAGES = ("dataAndMetadata", "dataOnly", "metadataOnly")
+
+# How block devices are attached for NSD layout (not filesystem replica count).
+# local  = shared-nothing (one node owns the disk; no NSD -s)
+# shared = same LUN visible on primary + secondary (NSD -s allowed)
+NSD_ACCESS = ("local", "shared")
+
 
 DEFAULT_VOLUME_PROFILE = "10iops-tier"
 TIMEOUT_VSI_RUNNING = 900
 TIMEOUT_SSH = 600
+TIMEOUT_VSI_DELETED = 900
+TEARDOWN_DELETE_ATTEMPTS = 12
+TEARDOWN_DELETE_DELAY = 10.0
+CREATE_VSI_ATTEMPTS = 4
+CREATE_VSI_RETRY_DELAY = 5.0
 SSH_POLL_INTERVAL = 10
+VSI_POLL_INTERVAL = 15
+# Parallel create/SSH wait workers for Scale + client VSIs.
+PROVISION_MAX_WORKERS = 8
 
 
 class NodeRole(enum.StrEnum):

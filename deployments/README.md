@@ -19,7 +19,8 @@ A context file is the scenario. Profiles fill in the lab. `ceph-zypper deploy --
 | `nodes[].data_volumes.capacity_gb` | Disk size |
 | `filesystem.name` | Filesystem name |
 | `filesystem.mount` | Absolute mount path |
-| `filesystem.data_replicas` | 1 or 2 |
+| `filesystem.nsd_access` | `local` (default; shared-nothing / one node owns each disk) or `shared` (same LUN on primary+secondary → NSD `-s`) |
+| `filesystem.data_replicas` | 1 or 2 (data copies across NSDs; independent of `nsd_access`) |
 | `filesystem.metadata_replicas` | 1 or 2 |
 | `services.ces.protocols` | `nfs`, `smb`, `s3` |
 | `services.ces.address_count` | Equal to the number of protocol nodes |
@@ -27,7 +28,7 @@ A context file is the scenario. Profiles fill in the lab. `ceph-zypper deploy --
 
 Exactly one node must include `admin`.
 
-When either replica count is 2, NSD volumes must sit in at least two failure groups, and each of those nodes must have an NSD partner in another group.
+When either replica count is 2, NSD volumes must sit in at least two failure groups. Set `nsd_access: shared` only when the same physical disk is visible on a secondary server; that mode also requires an NSD partner in another failure group. IBM Cloud VPC contexts use `nsd_access: local`.
 
 ## Client fields
 
@@ -36,7 +37,10 @@ When either replica count is 2, NSD volumes must sit in at least two failure gro
 | `infra` | `ibm_cloud` |
 | `count` | Number of client VSIs |
 | `os_profile` | Key under `os` |
-| `protocols` | Protocols this client will mount |
+| `access` | `protocol` (CES NFS/SMB/S3) or `gpfs` (Scale client POSIX). Default `protocol`. |
+| `protocols` | For `access: protocol` only — protocols this client will mount. Must be empty for `access: gpfs`. |
+
+Use separate client entries for CES vs GPFS. Never put both access modes on one VSI.
 
 ## HA example
 
@@ -71,6 +75,7 @@ context:
       filesystem:
         name: scale_volume
         mount: /ibm/scale_volume
+        nsd_access: local
         data_replicas: 2
         metadata_replicas: 2
       services:
@@ -83,7 +88,13 @@ context:
       infra: ibm_cloud
       count: 1
       os_profile: rhel9-default
+      access: protocol
       protocols: [nfs, smb]
+    gpfs-client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      access: gpfs
 ```
 
 The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `address_count: 1`.

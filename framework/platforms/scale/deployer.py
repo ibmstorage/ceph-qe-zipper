@@ -9,6 +9,7 @@ from pathlib import Path
 from framework.context.models import ClusterSpec, EnvContext
 from framework.context.run_manifest import env_work_root, write_run_manifest
 from helpers.authorized_keys import inject_authorized_keys, precheck_public_keys
+from helpers.preflight import preflight_before_provision
 from helpers.ssh import CommandRunner, ParamikoRunner, RecordingRunner
 from library.ibmcloud.fake import FakeCloudProvider
 from library.ibmcloud.provider import CloudProvider
@@ -17,6 +18,8 @@ from library.ibmcloud.vpc_api import IbmVpcProvider
 from workflows.infra.ibm_cloud.provision import apply_endpoints, provision_cluster
 from workflows.infra.ibm_cloud.teardown import teardown_infra
 from workflows.scale.bootstrap import prepare_nodes, stage_installer
+from workflows.scale.gpfs_client import join_gpfs_clients
+from workflows.scale.hosts import ces_host_lines, ensure_host_lines
 from workflows.scale.toolkit import execute_toolkit
 
 logger = logging.getLogger(__name__)
@@ -29,31 +32,62 @@ def deploy_environment(
     provider: CloudProvider | None = None,
     runner: CommandRunner | None = None,
     dry_run: bool = False,
+    fresh: bool = False,
     ssh_private_key: str = "",
     ssh_public_keys: list[str] | None = None,
 ) -> Path:
-    """Provision VSIs, install Scale, run the toolkit, and write run.yaml."""
+    """Provision VSIs, install Scale, run the toolkit, and write run.yaml.
+
+    Default continues an env: matching VSI/IP names are reused. ``fresh=True``
+    deletes resources named ``{env}-*`` first, then creates everything new.
+    """
     if len(env.clusters) != 1:
         raise ValueError("v1 deploy supports exactly one cluster per context")
     cluster_id = next(iter(env.clusters))
     spec = env.clusters[cluster_id]
     if dry_run:
         spec.installer = _stub_installer(spec.installer)
-    cloud = provider or _default_provider(spec, dry_run=dry_run)
+    cloud_provider = provider or _default_provider(spec, dry_run=dry_run)
     key = ssh_private_key or str(spec.resolved.get("ssh_private_key") or "")
     # Fail before any IBM Cloud create if configured local .pub paths are missing.
     operator_keys = _precheck_operator_ssh_keys(spec, key, ssh_public_keys)
     ssh = runner or _default_runner(key, dry_run=dry_run)
 
-    provisioned = provision_cluster(env, cluster_id, cloud)
+    if fresh:
+        logger.info(
+            "Fresh deploy: tearing down existing resources for env=%s before create",
+            env.env_name,
+        )
+        teardown_infra(env.env_name, cloud_provider)
+
+    cloud_ids = preflight_before_provision(
+        env,
+        cluster_id,
+        cloud_provider,
+        dry_run=dry_run,
+        ssh_private_key=key,
+    )
+    provisioned = provision_cluster(
+        env,
+        cluster_id,
+        cloud_provider,
+        cloud=cloud_ids,
+        reuse=not fresh,
+    )
     apply_endpoints(spec, provisioned)
     if operator_keys:
         hosts = [node.private_ip for node in provisioned.nodes if node.private_ip]
         hosts.extend(client.private_ip for client in provisioned.clients if client.private_ip)
         inject_authorized_keys(hosts, operator_keys, ssh)
     prepare_nodes(spec, ssh)
+    # Clients also need CES names resolvable when mounting by hostname (or debugging).
+    client_ips = [client.private_ip for client in provisioned.clients if client.private_ip]
+    ces_lines = ces_host_lines(spec.ces.addresses)
+    if client_ips and ces_lines:
+        ensure_host_lines(client_ips, ces_lines, ssh, what="Client CES /etc/hosts")
     stage_installer(spec, ssh)
     execute_toolkit(spec, ssh)
+    join_gpfs_clients(spec, provisioned, ssh)
 
     root = env_work_root(work_dir, env.env_name)
     manifest = root / "run.yaml"

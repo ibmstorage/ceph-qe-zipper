@@ -28,6 +28,8 @@ context:
       filesystem:
         name: scale_volume
         mount: /ibm/scale_volume
+        # local = shared-nothing VPC disks (primary-only NSDs). Use shared for dual-attach LUNs.
+        nsd_access: local
         data_replicas: 2
         metadata_replicas: 2
       services:
@@ -40,4 +42,11 @@ context:
       infra: ibm_cloud
       count: 1
       os_profile: rhel9-default
+      access: protocol
       protocols: [nfs, smb]
+    # Dedicated Scale client (POSIX). Do not NFS-mount the same FS from this host.
+    gpfs-client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      access: gpfs

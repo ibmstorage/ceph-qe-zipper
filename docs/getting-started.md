@@ -20,7 +20,8 @@ Then:
 2. Set `accounts.ibm_qe.ibmcloud.api_key`.
 3. Set `ssh_private_key` to a private key that matches **at least one** IBM Cloud key in `configuration.yaml` `ssh_key_names` (lab default includes `ceph-qe-sa`). Those IBM Cloud keys are attached at VSI create.
 4. Set `ssh_authorized_keys` to local `.pub` files to append after create (laptop keys not in IBM Cloud). Missing paths fail **before** any cloud create.
-5. Point deploy at a local Scale installer file or folder (`--installer-export`), or set `scale_installer` in credentials.
+5. For RHEL BYOL images (empty yum repos), set `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). The OS profile `subscription.enabled: true` registers each Scale node with `subscription-manager` and enables repos from `configs/os/rhel-<major>.yaml` before `dnf`.
+6. Point deploy at a local Scale installer file or folder (`--installer-export`), or set `scale_installer` in credentials.
 
 ```bash
 ceph-zypper deploy \
@@ -44,6 +45,37 @@ ceph-zypper deploy \
   --env-name my-run \
   --dry-run \
   --installer-export nfs.lab.example:/export/scale
+```
+
+Continue vs fresh:
+
+- **Default:** reuse VSIs and reserved IPs whose names already match this `--env-name`, wait for SSH, then continue install. Use this after an interrupted deploy.
+- **`--fresh`:** tear down `{env-name}-*` resources first, then create a new cluster.
+
+```bash
+# Continue / resume same env name
+ceph-zypper deploy --context ... --env-name test-scale-001 ...
+
+# Wipe that env and create from scratch
+ceph-zypper deploy --context ... --env-name test-scale-001 --fresh ...
+```
+
+Progress and logs:
+
+- Deploy prints a plan and preflight summary before creating VSIs.
+- VSI create runs in parallel; each node logs status changes, SSH wait, and ready.
+- `-v` / `--verbose` enables DEBUG on the console.
+- `--log-file /path/to/deploy.log` also writes the same stream to a file.
+
+```bash
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name my-run \
+  --installer-source local \
+  --installer-export /path/to/scale-installers \
+  --installer-filename Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install \
+  -v \
+  --log-file work/context/my-run/deploy.log
 ```
 
 Lab VPC names and the RHEL image live in [`configs/configuration.yaml`](../configs/configuration.yaml). Local secrets and key paths live only in `credentials.yaml`.

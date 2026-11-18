@@ -1,13 +1,16 @@
 # Scale install sequence
 
-The installer is the IBM Storage Scale self-extracting package, run with `--silent`. A release profile names that file. A dev profile uses the same command and a location you pass in for the build under test. See [storage-scale.md](storage-scale.md) for editions and for the deploy command. The Ansible toolkit under `/usr/lpp/mmfs/*/ansible-toolkit` is then placed on `PATH`. A second Ansible is not installed with pip.
+The installer is the IBM Storage Scale self-extracting package, run with `--silent`. A release profile names that file. A dev profile uses the same command and a location you pass in for the build under test. See [storage-scale.md](storage-scale.md) for editions and for the deploy command.
 
-Deploy order:
+Each SSH session is independent: a `PATH` export does **not** carry to the next CLI call. After silent install, `library.scale.paths.resolve_spectrumscale` finds the absolute toolkit binary (for example `/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale`) and every `spectrumscale` argv uses that path. After `spectrumscale deploy`, the final cluster query resolves `/usr/lpp/mmfs/bin/mmlscluster` (Scale 6.x; `mmgetcluster` only if `mmlscluster` is absent). Do not resolve mm binaries before packages are installed — the bin directory is empty then.
 
-1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs, data volumes, CES pool addresses
-2. `workflows/scale/bootstrap.py` — OS prereqs on every node, peer SSH from admin, then the silent installer. `installer_source: local` uploads a file or the chosen file from a folder on the machine running `ceph-zypper`. NFS mounts an export on the admin node. HTTP uses `curl`. A later source will pull a `tar.gz` from COS.
-3. `workflows/scale/toolkit.py` — installation-toolkit verbs below
-4. `framework/context/run_manifest.py` — write `work/context/<env>/run.yaml`
+Deploy order (maps to Install_IBM_Scale.md):
+
+1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs (VNI + IP spoofing), data volumes, CES pool addresses; bind each CES IP as a VPC secondary on the protocol node VNI
+2. `workflows/scale/bootstrap.py` `prepare_nodes` — **step 3** OS prereqs on every node + peer SSH from admin
+3. `workflows/scale/bootstrap.py` `stage_installer` — **step 4** silent installer on admin, then resolve toolkit path
+4. `workflows/scale/toolkit.py` — **step 5+** installation-toolkit verbs below (absolute binary, no PATH)
+5. `framework/context/run_manifest.py` — write `work/context/<env>/run.yaml`
 
 `workflows/scale/toolkit.py` calls these verbs, in order, after endpoints exist:
 
@@ -15,17 +18,28 @@ Deploy order:
 2. `spectrumscale node add` once per node, with role flags from the spec
 3. `spectrumscale config protocols -e <comma-separated CES addresses>`
 4. `spectrumscale config gpfs -c <cluster name>`
-5. `spectrumscale nsd add -p <primary> -s <secondary> -u dataAndMetadata -fs <fs> -fg <group> <device>`
+5. `spectrumscale nsd add -p <primary> [-s <secondary>] -u dataAndMetadata -fs <fs> -fg <group> <device>` — `-s` only when `filesystem.nsd_access: shared`; VPC `local` is primary-only (skips if the toolkit reports the device NSD already exists — continue-deploy)
 6. `spectrumscale config protocols -f <fs> -m <mount>`
 7. `spectrumscale enable` for each configured protocol (`nfs`, `smb`, `s3`)
 8. `spectrumscale callhome disable`
 9. `spectrumscale config perfmon -r on`
 10. `spectrumscale install --precheck` then `spectrumscale install`
-11. `spectrumscale deploy --precheck` then `spectrumscale deploy`
-12. `nsd list`, `filesystem list`, `config gpfs --list`, `mmgetcluster`
+11. `spectrumscale deploy --precheck` then `spectrumscale deploy` (creates the filesystem; toolkit default replicas are usually 1)
+12. When context `data_replicas` / `metadata_replicas` are greater than 1: `mmchfs <fs> -r <data> -m <metadata>` then `mmrestripefs <fs> -R`, verified with `mmlsfs <fs> -r -R -m -M`
+13. `nsd list`, `filesystem list`, `config gpfs --list`, then resolve + run `mmlscluster`
 
-Replica counts are checked in the context loader. A value of 2 requires two failure groups and a secondary NSD. The library does not send an undocumented replica flag.
+Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. After deploy, those counts are applied with `mmchfs` / `mmrestripefs` (max replicas come from FS create, typically 2). NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count.
 
-These steps are not part of the sequence: CES address discovery by ping, a `cesip1` hosts alias, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
+CES pool addresses from provision are written into `/etc/hosts` on every Scale node (as `ces-ip-1`, `ces-ip-2`, …) during mesh SSH setup, and on protocol client VSIs after provision. That lets `mmces address add` resolve export IPs during `spectrumscale deploy` and lets clients resolve the same names for mounts. VPC secondary bind makes those CES IPs reachable on the fabric.
 
-OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node.
+After the toolkit finishes, `workflows/scale/gpfs_client.py` joins any `access: gpfs` client VSIs (prereqs, mesh SSH, `spectrumscale node add`, install/deploy, `mmount`).
+
+These steps are not part of the sequence: CES address discovery by ping, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
+
+OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node in parallel (same for RHSM register and admin peer SSH setup). VSI create was already parallel.
+
+RHEL BYOL custom images often have no files under `/etc/yum.repos.d`. When `os.*.subscription.enabled` is true, `workflows/scale/subscription.py` runs `subscription-manager register` (activation key preferred, or username/password) and `subscription-manager repos --enable …` on each Scale node **before** `dnf`. Register, attach, and repo enable each retry a few times; then the workflow checks `subscription-manager identity` and `repos --list-enabled`. Put secrets in `credentials.yaml` under `rhel_subscription`. If `subscription.repos` is omitted, repo ids are loaded from `configs/os/rhel-<major>.yaml` (override with `release:` on the OS profile).
+
+`prepare_nodes` calls `workflows.scale.peer_ssh.ensure_mesh_ssh_for_cluster` for **full-mesh** root SSH (required by `spectrumscale install --precheck`): shared keypair on every Scale node, `/etc/hosts`, `known_hosts`, and BatchMode verify for every hostname pair. There is no separate CLI — mesh SSH is part of `ceph-zypper deploy`. The shared root key is created once on the admin/donor VSI (`test -f /root/.ssh/id_rsa || ssh-keygen`) and reused on continue-deploy; it is not stored on the controller. Fetching that private key uses `secret=True` so PEM material never appears in Jenkins logs. Re-running deploy without `--fresh` re-applies mesh. After adding a node in code/tests, call `ensure_mesh_ssh(nodes, runner, key_donor=admin)` with the full membership list.
+
+SSH logging groups each remote call as command → ruled output block → `exit=<n> (<seconds>s)`. Path probes (`test -x`, toolkit `ls`) stay at DEBUG; remote private-key blocks are redacted if they ever appear in a stream.

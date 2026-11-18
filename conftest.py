@@ -2,4 +2,8 @@
 
 from __future__ import annotations
 
-pytest_plugins = ["framework.fixtures.env", "tests.zypper_plugin"]
+pytest_plugins = [
+    "framework.fixtures.env",
+    "framework.fixtures.protocol_io",
+    "tests.zypper_plugin",
+]

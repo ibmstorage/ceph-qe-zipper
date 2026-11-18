@@ -10,17 +10,18 @@ from cli.args import Args, parse_args
 from framework.context.errors import ContextError
 from framework.context.loader import ROOT, load_env_context, load_ibm_runtime
 from framework.platforms.scale.deployer import deploy_environment, teardown_environment
+from helpers.logging_setup import configure_logging
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = parse_args(argv)
+    configure_logging(verbose=args.verbose, log_file=args.log_file)
     if args.command == "deploy":
         return _deploy(args)
     if args.command == "teardown":
         return _teardown(args)
     if args.command == "run-tests":
-        return _run_tests(args.context, args.env_name, args.suite, args.pytest_args)
+        return _run_tests(args)
     return 2
 
 
@@ -45,11 +46,24 @@ def _deploy(args: Args) -> int:
             env,
             work_dir=work_dir,
             dry_run=args.dry_run,
+            fresh=args.fresh,
             ssh_private_key=args.ssh_private_key,
             ssh_public_keys=args.ssh_public_keys,
         )
-    except (ContextError, ValueError, FileNotFoundError, RuntimeError) as exc:
+    except (
+        ContextError,
+        ValueError,
+        FileNotFoundError,
+        RuntimeError,
+        TimeoutError,
+        OSError,
+    ) as exc:
         logger.error("%s", exc)
+        return 2
+    except Exception as exc:  # noqa: BLE001 — IBM SDK ApiException and similar
+        logger.error("%s", exc)
+        if args.verbose:
+            logger.debug("Deploy traceback", exc_info=True)
         return 2
     logger.info(
         "Deploy finished env=%s dry_run=%s manifest=%s",
@@ -75,8 +89,13 @@ def _teardown(args: Args) -> int:
             os_cfg=os_cfg,
             api_key=api_key,
         )
-    except (ContextError, ValueError) as exc:
+    except (ContextError, ValueError, RuntimeError, TimeoutError, OSError) as exc:
         logger.error("%s", exc)
+        return 2
+    except Exception as exc:  # noqa: BLE001 — IBM SDK ApiException and similar
+        logger.error("%s", exc)
+        if args.verbose:
+            logger.debug("Teardown traceback", exc_info=True)
         return 2
     logger.info(
         "Teardown finished env=%s level=%s dry_run=%s", args.env_name, args.level, args.dry_run
@@ -84,17 +103,26 @@ def _teardown(args: Args) -> int:
     return 0
 
 
-def _run_tests(context: str, env_name: str, suite: str, extra: list[str]) -> int:
+def _run_tests(args: Args) -> int:
     import pytest
 
+    from framework.context.loader import ROOT
+
+    work = args.work_dir or str(ROOT / "work")
     argv = [
-        suite,
+        args.suite,
         "--zypper-env-name",
-        env_name,
+        args.env_name,
         "--zypper-context",
-        context,
-        *extra,
+        args.context,
+        "--zypper-work-dir",
+        work,
     ]
+    if args.credentials:
+        argv.extend(["--zypper-credentials", args.credentials])
+    if args.configuration:
+        argv.extend(["--zypper-configuration", args.configuration])
+    argv.extend(args.pytest_args)
     return int(pytest.main(argv))
 
 

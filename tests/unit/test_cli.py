@@ -6,6 +6,7 @@ from pathlib import Path
 
 from cli.main import main
 from framework.context.loader import ROOT
+from tests.unit.support import write_test_credentials
 
 HA = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
 
@@ -19,6 +20,7 @@ def test_help_exits_zero() -> None:
 
 
 def test_deploy_dry_run_writes_manifest(tmp_path: Path) -> None:
+    creds = write_test_credentials(tmp_path)
     code = main(
         [
             "deploy",
@@ -28,6 +30,8 @@ def test_deploy_dry_run_writes_manifest(tmp_path: Path) -> None:
             "unit",
             "--work-dir",
             str(tmp_path),
+            "--credentials",
+            str(creds),
             "--dry-run",
             "--installer-export",
             "nfs.lab.example:/export/scale",
@@ -73,6 +77,7 @@ def test_deploy_dry_run_uploads_a_local_installer(tmp_path: Path) -> None:
     installer = tmp_path / "Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install"
     installer.write_text("stub", encoding="utf-8")
     work = tmp_path / "work"
+    creds = write_test_credentials(tmp_path)
     code = main(
         [
             "deploy",
@@ -82,6 +87,8 @@ def test_deploy_dry_run_uploads_a_local_installer(tmp_path: Path) -> None:
             "unit-local",
             "--work-dir",
             str(work),
+            "--credentials",
+            str(creds),
             "--dry-run",
             "--installer-source",
             "local",
@@ -120,6 +127,7 @@ def test_deploy_parses_repeated_ssh_public_key(tmp_path: Path) -> None:
 
 
 def test_deploy_accepts_a_dev_build_location(tmp_path: Path) -> None:
+    creds = write_test_credentials(tmp_path)
     code = main(
         [
             "deploy",
@@ -129,6 +137,8 @@ def test_deploy_accepts_a_dev_build_location(tmp_path: Path) -> None:
             "unit-dev",
             "--work-dir",
             str(tmp_path),
+            "--credentials",
+            str(creds),
             "--dry-run",
             "--scale-profile",
             "scale-6.0-dev",

@@ -1,0 +1,10 @@
+# Shared defaults for any os profile with major 9 (or release: rhel-9).
+# Lab image / minor stay in configuration.yaml under os.*.
+id: rhel-9
+family: rhel
+major: 9
+subscription:
+  repos:
+    - rhel-9-for-x86_64-baseos-rpms
+    - rhel-9-for-x86_64-appstream-rpms
+    - codeready-builder-for-rhel-9-x86_64-rpms

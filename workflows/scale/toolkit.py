@@ -21,10 +21,7 @@ def execute_toolkit(spec: ClusterSpec, runner: CommandRunner) -> None:
     admin = spec.admin_node()
     # Absolute paths: each SSH call is a new login shell without prior PATH exports.
     scale_bin = resolve_spectrumscale(runner, admin.private_ip)
-    # Scale 6.x provides mmlscluster; mmgetcluster is often absent from /usr/lpp/mmfs/bin.
-    mm_bin = resolve_mm_binary(runner, admin.private_ip, "mmgetcluster")
     scale = SpectrumScale(runner, admin.private_ip, binary=scale_bin)
-    cluster = MmGetCluster(runner, admin.private_ip, binary=mm_bin)
 
     logger.info("Running spectrumscale setup on %s", admin.name)
     scale.setup(admin.private_ip, storesecret=True)
@@ -57,7 +54,10 @@ def execute_toolkit(spec: ClusterSpec, runner: CommandRunner) -> None:
     scale.nsd_list()
     scale.filesystem_list()
     scale.config_gpfs_list()
-    cluster.query()
+    # Resolve after install/deploy: /usr/lpp/mmfs/bin is empty before packages land.
+    # Prefer mmlscluster (Scale 6.x); mmgetcluster is often absent.
+    mm_bin = resolve_mm_binary(runner, admin.private_ip, "mmlscluster")
+    MmGetCluster(runner, admin.private_ip, binary=mm_bin).query()
 
 
 def _apply_filesystem_replicas(spec: ClusterSpec, runner: CommandRunner, host: str) -> None:

@@ -34,35 +34,31 @@ def resolve_spectrumscale(runner: CommandRunner, host: str) -> str:
 
 
 def resolve_mm_binary(runner: CommandRunner, host: str, name: str) -> str:
-    """Return /usr/lpp/mmfs/bin/<name> when present, else a documented alternate or bare name.
+    """Return an absolute ``/usr/lpp/mmfs/bin/<name>`` path that exists on host.
 
-    Scale 6.x ships ``mmlscluster``; older docs/scripts sometimes say ``mmgetcluster``,
-    which is absent under ``/usr/lpp/mmfs/bin``. Prefer the absolute path that exists.
+    Scale 6.x ships ``mmlscluster``; older docs say ``mmgetcluster``, which is often
+    missing. Call this after Scale packages are installed — before that, the bin
+    directory is empty and a bare-name fallback would fail later with exit 127.
     """
     if not name or "/" in name:
         raise ValueError(f"invalid mm binary name: {name!r}")
     candidates = [name]
     if name == "mmgetcluster":
-        candidates.append("mmlscluster")
+        candidates = ["mmlscluster", "mmgetcluster"]
+    elif name == "mmlscluster":
+        candidates = ["mmlscluster", "mmgetcluster"]
+    tried: list[str] = []
     for candidate in candidates:
         path = f"{_MM_BIN}/{candidate}"
+        tried.append(path)
         try:
             runner.run(host, ["test", "-x", path])
             if candidate != name:
-                logger.info(
-                    "%s: %s missing; using %s",
-                    host,
-                    f"{_MM_BIN}/{name}",
-                    path,
-                )
+                logger.info("%s: %s missing; using %s", host, f"{_MM_BIN}/{name}", path)
             return path
         except RuntimeError:
             continue
-    logger.warning(
-        "%s: none of %s under %s; falling back to bare %r",
-        host,
-        candidates,
-        _MM_BIN,
-        name,
+    raise RuntimeError(
+        f"{host}: none of {tried} are executable; "
+        "confirm Scale packages are installed before mm* queries"
     )
-    return name

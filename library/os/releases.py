@@ -56,20 +56,21 @@ def subscription_repos_for_os(
     try:
         release = load_os_release(release_id_for_os(os_cfg), releases_dir=releases_dir)
     except (FileNotFoundError, ValueError, TypeError):
-        major = os_cfg.get("major")
-        if major is None:
-            raise
-        return default_repos_for_major(int(major))
+        return default_repos_for_major(_require_major(os_cfg.get("major")))
     block = release.get("subscription")
     if not isinstance(block, dict):
-        major = release.get("major", os_cfg.get("major"))
-        return default_repos_for_major(int(major))
+        return default_repos_for_major(_require_major(release.get("major", os_cfg.get("major"))))
     repos_raw = block.get("repos")
     if not isinstance(repos_raw, list) or not repos_raw:
-        major = release.get("major", os_cfg.get("major"))
-        return default_repos_for_major(int(major))
+        return default_repos_for_major(_require_major(release.get("major", os_cfg.get("major"))))
     repos = tuple(str(item) for item in repos_raw if str(item).strip())
     if not repos:
-        major = release.get("major", os_cfg.get("major"))
-        return default_repos_for_major(int(major))
+        return default_repos_for_major(_require_major(release.get("major", os_cfg.get("major"))))
     return repos
+
+
+def _require_major(value: Any) -> int:
+    """Coerce a catalog/profile major to int; raise when missing."""
+    if value is None:
+        raise ValueError("os major is required to resolve default RHSM repos")
+    return int(value)

@@ -2,7 +2,7 @@
 
 The installer is the IBM Storage Scale self-extracting package, run with `--silent`. A release profile names that file. A dev profile uses the same command and a location you pass in for the build under test. See [storage-scale.md](storage-scale.md) for editions and for the deploy command.
 
-Each SSH session is independent: a `PATH` export does **not** carry to the next CLI call. After silent install, `library.scale.paths.resolve_spectrumscale` finds the absolute toolkit binary (for example `/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale`) and every `spectrumscale` argv uses that path. The final cluster query prefers `/usr/lpp/mmfs/bin/mmlscluster` (Scale 6.x); `mmgetcluster` is used only if that binary exists.
+Each SSH session is independent: a `PATH` export does **not** carry to the next CLI call. After silent install, `library.scale.paths.resolve_spectrumscale` finds the absolute toolkit binary (for example `/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale`) and every `spectrumscale` argv uses that path. After `spectrumscale deploy`, the final cluster query resolves `/usr/lpp/mmfs/bin/mmlscluster` (Scale 6.x; `mmgetcluster` only if `mmlscluster` is absent). Do not resolve mm binaries before packages are installed — the bin directory is empty then.
 
 Deploy order (maps to Install_IBM_Scale.md):
 
@@ -26,7 +26,7 @@ Deploy order (maps to Install_IBM_Scale.md):
 10. `spectrumscale install --precheck` then `spectrumscale install`
 11. `spectrumscale deploy --precheck` then `spectrumscale deploy` (creates the filesystem; toolkit default replicas are usually 1)
 12. When context `data_replicas` / `metadata_replicas` are greater than 1: `mmchfs <fs> -r <data> -m <metadata>` then `mmrestripefs <fs> -R`, verified with `mmlsfs <fs> -r -R -m -M`
-13. `nsd list`, `filesystem list`, `config gpfs --list`, `mmlscluster` (or `mmgetcluster` if present)
+13. `nsd list`, `filesystem list`, `config gpfs --list`, then resolve + run `mmlscluster`
 
 Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. After deploy, those counts are applied with `mmchfs` / `mmrestripefs` (max replicas come from FS create, typically 2). NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count.
 

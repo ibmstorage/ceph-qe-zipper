@@ -46,11 +46,19 @@ class CloudProvider(Protocol):
     def delete_instance(self, instance_id: str) -> None:
         """Delete a VSI."""
 
+    def wait_instances_deleted(
+        self,
+        instance_ids: list[str],
+        *,
+        timeout: int = 900,
+    ) -> None:
+        """Block until the given instance ids are gone from the VPC API."""
+
     def delete_reserved_ip(self, reserved_ip_id: str) -> None:
-        """Delete a reserved IP."""
+        """Delete a reserved IP. Raises if the API rejects the delete."""
 
     def delete_volume(self, volume_id: str) -> None:
-        """Delete an unattached volume."""
+        """Delete an unattached volume. Raises if the API rejects the delete."""
 
     def enable_ip_spoofing(self, instance_id: str) -> None:
         """Allow CES aliases / secondary IPs on the instance primary NIC or VNI."""

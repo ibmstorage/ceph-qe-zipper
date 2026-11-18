@@ -117,15 +117,32 @@ class FakeCloudProvider:
         }
 
     def delete_instance(self, instance_id: str) -> None:
-        self.instances.pop(instance_id, None)
-        self.deleted_instances.append(instance_id)
+        with self._lock:
+            self.instances.pop(instance_id, None)
+            self.deleted_instances.append(instance_id)
+
+    def wait_instances_deleted(
+        self,
+        instance_ids: list[str],
+        *,
+        timeout: int = 900,
+    ) -> None:
+        del timeout
+        with self._lock:
+            remaining = [item for item in instance_ids if item in self.instances]
+        if remaining:
+            raise TimeoutError(f"Instances not deleted: {', '.join(remaining)}")
 
     def delete_reserved_ip(self, reserved_ip_id: str) -> None:
-        self.reserved_ips.pop(reserved_ip_id, None)
-        self.deleted_ips.append(reserved_ip_id)
+        with self._lock:
+            if reserved_ip_id not in self.reserved_ips:
+                return
+            self.reserved_ips.pop(reserved_ip_id, None)
+            self.deleted_ips.append(reserved_ip_id)
 
     def delete_volume(self, volume_id: str) -> None:
-        self.volumes.pop(volume_id, None)
+        with self._lock:
+            self.volumes.pop(volume_id, None)
 
     def enable_ip_spoofing(self, instance_id: str) -> None:
         with self._lock:

@@ -6,7 +6,7 @@ Each SSH session is independent: a `PATH` export does **not** carry to the next 
 
 Deploy order (maps to Install_IBM_Scale.md):
 
-1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs, data volumes, CES pool addresses; bind each CES IP as a VPC secondary on a protocol node VNI (with IP spoofing)
+1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs (VNI + IP spoofing), data volumes, CES pool addresses; bind each CES IP as a VPC secondary on the protocol node VNI
 2. `workflows/scale/bootstrap.py` `prepare_nodes` — **step 3** OS prereqs on every node + peer SSH from admin
 3. `workflows/scale/bootstrap.py` `stage_installer` — **step 4** silent installer on admin, then resolve toolkit path
 4. `workflows/scale/toolkit.py` — **step 5+** installation-toolkit verbs below (absolute binary, no PATH)

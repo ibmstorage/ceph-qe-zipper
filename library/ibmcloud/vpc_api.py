@@ -12,6 +12,7 @@ from constants.defaults import (
     SSH_POLL_INTERVAL,
     TAG_ROLE,
     TIMEOUT_SSH,
+    TIMEOUT_VSI_DELETED,
     TIMEOUT_VSI_RUNNING,
     VSI_POLL_INTERVAL,
 )
@@ -187,14 +188,17 @@ class IbmVpcProvider:
         client = self._ensure_client()
         ids = self.lookup()
         volume_profile = str(self._ibm.get("volume_profile") or DEFAULT_VOLUME_PROFILE)
-        # allow_ip_spoofing is required so CES alias / secondary IPs are accepted
-        # by the VPC fabric when Scale hosts them on eth0.
-        primary_nic = {
+        # CES secondary reserved IPs require a VNI (classic primary_network_interface
+        # cannot bind secondaries). allow_ip_spoofing lets Scale host CES aliases.
+        primary_attachment = {
             "name": "eth0",
-            "subnet": {"id": ids.subnet_id},
-            "security_groups": [{"id": ids.security_group_id}],
-            "primary_ip": {"id": reserved_ip_id},
-            "allow_ip_spoofing": True,
+            "virtual_network_interface": {
+                "name": "eth0",
+                "subnet": {"id": ids.subnet_id},
+                "allow_ip_spoofing": True,
+                "primary_ip": {"id": reserved_ip_id},
+                "security_groups": [{"id": ids.security_group_id}],
+            },
         }
         prototype: dict[str, Any] = {
             "name": name,
@@ -203,7 +207,7 @@ class IbmVpcProvider:
             "vpc": {"id": ids.vpc_id},
             "zone": {"name": zone},
             "resource_group": {"id": ids.resource_group_id},
-            "primary_network_interface": primary_nic,
+            "primary_network_attachment": primary_attachment,
             "keys": [{"id": key_id} for key_id in ids.ssh_key_ids],
         }
         if volume_count > 0:
@@ -254,12 +258,8 @@ class IbmVpcProvider:
         role: str = "scale",
     ) -> ProvisionedNode:
         name = str(instance.get("name") or "")
-        address = str(
-            instance.get("primary_network_interface", {}).get("primary_ip", {}).get("address") or ""
-        )
-        rip = reserved_ip_id or str(
-            instance.get("primary_network_interface", {}).get("primary_ip", {}).get("id") or ""
-        )
+        address, rip_from_instance = _primary_address_and_rip(instance)
+        rip = reserved_ip_id or rip_from_instance
         volume_ids = tuple(
             str(item.get("volume", {}).get("id") or "")
             for item in instance.get("volume_attachments", [])
@@ -365,7 +365,54 @@ class IbmVpcProvider:
         try:
             client.delete_instance(instance_id)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("delete_instance %s: %s", instance_id, exc)
+            if _is_not_found(exc):
+                logger.info("Instance %s already gone", instance_id)
+                return
+            raise RuntimeError(f"delete_instance {instance_id}: {exc}") from exc
+
+    def wait_instances_deleted(
+        self,
+        instance_ids: list[str],
+        *,
+        timeout: int = TIMEOUT_VSI_DELETED,
+    ) -> None:
+        """Poll until each instance id is absent (404) or timeout."""
+        pending = [item for item in instance_ids if item]
+        if not pending:
+            return
+        client = self._ensure_client()
+        start = time.time()
+        last_log = 0.0
+        while pending:
+            still: list[str] = []
+            for instance_id in pending:
+                try:
+                    status = str(client.get_instance(instance_id).get_result().get("status") or "")
+                    if status == "failed":
+                        logger.warning(
+                            "Instance %s status=failed while waiting for delete", instance_id
+                        )
+                    still.append(instance_id)
+                except Exception as exc:  # noqa: BLE001
+                    if _is_not_found(exc):
+                        logger.info("Instance %s deleted", instance_id)
+                        continue
+                    still.append(instance_id)
+                    logger.debug("wait_instances_deleted %s: %s", instance_id, exc)
+            pending = still
+            if not pending:
+                return
+            elapsed = time.time() - start
+            if elapsed > timeout:
+                raise TimeoutError(f"Instances not deleted after {timeout}s: {', '.join(pending)}")
+            if elapsed - last_log >= 30:
+                logger.info(
+                    "Waiting for %s instance(s) to finish deleting (%ss elapsed)",
+                    len(pending),
+                    int(elapsed),
+                )
+                last_log = elapsed
+            time.sleep(VSI_POLL_INTERVAL)
 
     def delete_reserved_ip(self, reserved_ip_id: str) -> None:
         client = self._ensure_client()
@@ -373,14 +420,20 @@ class IbmVpcProvider:
         try:
             client.delete_subnet_reserved_ip(ids.subnet_id, reserved_ip_id)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("delete_reserved_ip %s: %s", reserved_ip_id, exc)
+            if _is_not_found(exc):
+                logger.info("Reserved IP %s already gone", reserved_ip_id)
+                return
+            raise RuntimeError(f"delete_reserved_ip {reserved_ip_id}: {exc}") from exc
 
     def delete_volume(self, volume_id: str) -> None:
         client = self._ensure_client()
         try:
             client.delete_volume(volume_id)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("delete_volume %s: %s", volume_id, exc)
+            if _is_not_found(exc):
+                logger.info("Volume %s already gone", volume_id)
+                return
+            raise RuntimeError(f"delete_volume {volume_id}: {exc}") from exc
 
     def enable_ip_spoofing(self, instance_id: str) -> None:
         """Enable allow_ip_spoofing on the primary NIC and/or attached VNI."""
@@ -487,3 +540,42 @@ class IbmVpcProvider:
                         exc,
                     )
         return nic_id, vni_id
+
+
+def _primary_address_and_rip(instance: dict[str, Any]) -> tuple[str, str]:
+    """Resolve primary private IP from classic NIC or network-attachment VNI shape."""
+    primary = instance.get("primary_network_interface") or {}
+    if isinstance(primary, dict):
+        pip = primary.get("primary_ip") or {}
+        if isinstance(pip, dict):
+            address = str(pip.get("address") or "")
+            rip = str(pip.get("id") or "")
+            if address:
+                return address, rip
+
+    attachments = instance.get("network_attachments") or []
+    if isinstance(attachments, list):
+        for attachment in attachments:
+            if not isinstance(attachment, dict):
+                continue
+            if attachment.get("is_primary") is False:
+                continue
+            vni = attachment.get("virtual_network_interface") or {}
+            if not isinstance(vni, dict):
+                continue
+            pip = vni.get("primary_ip") or {}
+            if isinstance(pip, dict):
+                address = str(pip.get("address") or "")
+                rip = str(pip.get("id") or "")
+                if address:
+                    return address, rip
+    return "", ""
+
+
+def _is_not_found(exc: BaseException) -> bool:
+    """True for VPC 404 / not found responses from the IBM SDK."""
+    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if status == 404:
+        return True
+    text = str(exc).lower()
+    return "status code: 404" in text or "not found" in text

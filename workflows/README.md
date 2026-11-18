@@ -3,7 +3,7 @@
 | Path | Role |
 |------|------|
 | `infra/ibm_cloud/provision.py` | Reserved IPs, VSIs, CES pool; bind CES IPs as VPC secondaries; `apply_endpoints` fills `ClusterSpec` |
-| `infra/ibm_cloud/teardown.py` | Delete instances, volumes, reserved IPs from a provider |
+| `infra/ibm_cloud/teardown.py` | Delete instances, wait until gone, then retry volumes / reserved IPs |
 | `scale/bootstrap.py` | OS prereqs during deploy; calls subscription + admin peer SSH, then stages silent installer |
 | `scale/subscription.py` | RHSM register / repos enable (retries + validation) inside `prepare_nodes` |
 | `scale/peer_ssh.py` | Full-mesh root SSH (`ensure_mesh_ssh` / `ensure_mesh_ssh_for_cluster`) inside `prepare_nodes` |

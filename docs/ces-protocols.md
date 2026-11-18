@@ -23,4 +23,4 @@ On IBM Cloud VPC, creating the reserved IP and adding a guest alias is not enoug
 - For SMB: placeholder skip until AD/LDAP auth + `mmsmb` export are part of deploy (userdefined is NFS-oriented)
 - For GPFS: POSIX write/read on the Scale client mount (`filesystem_mount`)
 
-`mmnfs`, `mmces`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares. On first NFS sanity run, if missing: `mmuserauth service create --data-access-method file --type userdefined`, then `mmnfs export add`.
+`mmnfs`, `mmces`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares. If `spectrumscale deploy` fails while running `mmces service enable` because of `mmfsEnvLock`, the toolkit recovers by waiting for the lock and retrying `mmces service enable` for missing protocols (3 attempts, 30s apart; see `docs/scale-install.md`). On first NFS sanity run, if missing: `mmuserauth service create --data-access-method file --type userdefined`, then `mmnfs export add`.

@@ -111,22 +111,34 @@ class MmLsFs:
 
 
 class MmCes:
-    def __init__(self, runner: CommandRunner, host: str) -> None:
+    """CES service list/enable/disable. Prefer an absolute ``binary`` after install."""
+
+    def __init__(
+        self,
+        runner: CommandRunner,
+        host: str,
+        *,
+        binary: str = "mmces",
+    ) -> None:
         self._runner = runner
         self._host = host
+        self._binary = binary or "mmces"
 
-    def service(self, action: str, protocol: str = "") -> str:
+    def service(self, action: str, protocol: str = "", *, all_nodes: bool = False) -> str:
         if action not in {"list", "enable", "disable"}:
             raise UnsupportedScaleCommand(f"mmces service {action}")
-        argv = ["mmces", "service", action]
+        argv = [self._binary, "service", action]
         if action == "list":
             if protocol:
                 raise UnsupportedScaleCommand("mmces service list takes no protocol")
-            return _invoke(self._runner, self._host, argv, "mmces")
+            if all_nodes:
+                argv.append("-a")
+            return _invoke(self._runner, self._host, argv, self._binary)
         if protocol not in PROTOCOLS:
             raise UnsupportedScaleCommand(f"mmces service {action} {protocol}")
-        argv.append(protocol)
-        return _invoke(self._runner, self._host, argv, "mmces")
+        # Scale CLI tokens are NFS|SMB|S3 (uppercase).
+        argv.append(protocol.upper())
+        return _invoke(self._runner, self._host, argv, self._binary)
 
 
 class MmNfs:

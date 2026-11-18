@@ -114,11 +114,15 @@ def test_runner_rejects_a_shell_string() -> None:
 def test_mm_verbs() -> None:
     runner = RecordingRunner()
     MmCes(runner, "h").service("list")
+    MmCes(runner, "h", binary="/usr/lpp/mmfs/bin/mmces").service("list", all_nodes=True)
+    MmCes(runner, "h").service("enable", "smb")
     MmNfs(runner, "h").export("list")
     MmUserAuth(runner, "h").service_create(data_access_method="file", auth_type="userdefined")
     assert runner.calls[0][1] == ["mmces", "service", "list"]
-    assert runner.calls[1][1] == ["mmnfs", "export", "list"]
-    assert runner.calls[2][1][0:3] == ["mmuserauth", "service", "create"]
+    assert runner.calls[1][1] == ["/usr/lpp/mmfs/bin/mmces", "service", "list", "-a"]
+    assert runner.calls[2][1] == ["mmces", "service", "enable", "SMB"]
+    assert runner.calls[3][1] == ["mmnfs", "export", "list"]
+    assert runner.calls[4][1][0:3] == ["mmuserauth", "service", "create"]
     with pytest.raises(UnsupportedScaleCommand):
         MmCes(runner, "h").service("restart")
     with pytest.raises(UnsupportedScaleCommand):

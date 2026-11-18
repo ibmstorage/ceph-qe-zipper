@@ -82,6 +82,11 @@ def parse_args(argv: list[str] | None = None) -> Args:
     _add_common(tests)
     tests.add_argument("--env-name", required=True)
     tests.add_argument("--suite", default="tests/sanity")
+    tests.add_argument(
+        "--work-dir",
+        default="",
+        help="Root for run manifests (default: ./work); must match deploy --work-dir",
+    )
 
     teardown = sub.add_parser(
         "teardown",

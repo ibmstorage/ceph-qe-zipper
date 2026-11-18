@@ -1,0 +1,125 @@
+"""Fixtures for CES protocol mount/IO against a live cluster."""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from collections.abc import Iterator
+
+import pytest
+
+from helpers.ssh import CommandRunner
+from library.scale.paths import resolve_mm_binary
+
+logger = logging.getLogger(__name__)
+
+# Lab clients often run as root; allow root writes on the NFS export.
+_NFS_CLIENT_SPEC = "*(Access_Type=RW,squash=no_root_squash)"
+_MOUNT_ROOT = "/mnt/ceph-zypper"
+
+
+@pytest.fixture(scope="session")
+def ensure_nfs_export(
+    configured_protocols: tuple[str, ...],
+    admin_private_ip: str,
+    filesystem_mount: str,
+    ssh_runner: CommandRunner,
+) -> str:
+    """Create the NFS export for filesystem_mount if missing (idempotent)."""
+    if "nfs" not in configured_protocols:
+        pytest.skip("nfs not in run manifest protocols")
+    mmnfs = resolve_mm_binary(ssh_runner, admin_private_ip, "mmnfs")
+    listed = ssh_runner.run(admin_private_ip, [mmnfs, "export", "list"])
+    if filesystem_mount in listed:
+        logger.info("NFS export already present for %s", filesystem_mount)
+        return filesystem_mount
+    logger.info("Adding NFS export %s on %s", filesystem_mount, admin_private_ip)
+    ssh_runner.run(
+        admin_private_ip,
+        [mmnfs, "export", "add", filesystem_mount, "-c", _NFS_CLIENT_SPEC],
+    )
+    listed = ssh_runner.run(admin_private_ip, [mmnfs, "export", "list"])
+    if filesystem_mount not in listed:
+        pytest.fail(f"NFS export add did not show {filesystem_mount} in mmnfs export list")
+    return filesystem_mount
+
+
+@pytest.fixture(params=["nfs", "smb"], ids=["nfs", "smb"])
+def protocol(request: pytest.FixtureRequest, configured_protocols: tuple[str, ...]) -> str:
+    """Parametrize over CES protocols; skip ones not enabled in this env."""
+    name = str(request.param)
+    if name not in configured_protocols:
+        pytest.skip(f"{name} not configured in run manifest protocols={configured_protocols}")
+    return name
+
+
+@pytest.fixture
+def nfs_mount(
+    ensure_nfs_export: str,
+    client_private_ip: str,
+    ces_addresses: tuple[str, ...],
+    ssh_runner: CommandRunner,
+    configured_protocols: tuple[str, ...],
+) -> Iterator[tuple[str, str]]:
+    """
+    Mount the first CES address over NFS on the client VSI.
+
+    Yields ``(ces_ip, mountpoint)`` and always attempts umount.
+    """
+    if "nfs" not in configured_protocols:
+        pytest.skip("nfs not in run manifest protocols")
+    ces_ip = ces_addresses[0]
+    mountpoint = f"{_MOUNT_ROOT}/nfs-{uuid.uuid4().hex[:8]}"
+    export_path = ensure_nfs_export
+    ssh_runner.run(client_private_ip, ["mkdir", "-p", mountpoint])
+    ssh_runner.run(
+        client_private_ip,
+        [
+            "mount",
+            "-t",
+            "nfs",
+            "-o",
+            "vers=4.1,sec=sys",
+            f"{ces_ip}:{export_path}",
+            mountpoint,
+        ],
+    )
+    try:
+        yield ces_ip, mountpoint
+    finally:
+        try:
+            ssh_runner.run(client_private_ip, ["umount", "-f", mountpoint])
+        except RuntimeError as exc:
+            logger.warning("umount %s failed: %s", mountpoint, exc)
+        try:
+            ssh_runner.run(client_private_ip, ["rmdir", mountpoint])
+        except RuntimeError:
+            pass
+
+
+def write_read_verify(
+    runner: CommandRunner,
+    host: str,
+    mountpoint: str,
+    *,
+    size_kib: int = 64,
+) -> str:
+    """Write a unique file under mountpoint, sync, checksum; return file name."""
+    name = f"zypper-io-{int(time.time())}-{uuid.uuid4().hex[:8]}.bin"
+    remote = f"{mountpoint}/{name}"
+    runner.run(
+        host,
+        [
+            "bash",
+            "-lc",
+            (
+                f"dd if=/dev/urandom of={remote} bs=1024 count={size_kib} status=none && "
+                f"sync && test -s {remote}"
+            ),
+        ],
+    )
+    out = runner.run(host, ["sha256sum", remote]).strip()
+    if not out.split():
+        raise RuntimeError(f"sha256sum failed for {remote}: {out!r}")
+    return name

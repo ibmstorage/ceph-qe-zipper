@@ -6,6 +6,12 @@ The HA example enables NFS and SMB and sets `address_count` to the number of pro
 
 Reserved CES IPs must resolve on Scale nodes before `mmces address add` (part of `spectrumscale deploy`). Deploy installs `/etc/hosts` lines `ces-ip-N` for each pool address on Scale nodes and on client VSIs. Clients use those IPs (or names) for NFS/SMB I/O; they must also be reachable on the VPC network.
 
-Client tests mount from a client VSI using the CES address and the filesystem mount (`/ibm/scale_volume` by default). The sanity test is marked `nfs` and skips until a cluster is deployed.
+Client tests mount from a client VSI using the CES address and the filesystem mount (`/ibm/scale_volume` by default).
 
-`mmnfs`, `mmces`, and `mmuserauth` exist for later administration. Their methods accept only `export list|add|remove`, `service list|enable|disable`, and `service list|create` with file/userdefined authentication. They are not called by the install sequence.
+`ceph-zypper run-tests` loads `work/context/<env>/run.yaml` and:
+
+- Skips `nfs`/`smb`/`s3` markers when that protocol is not in the manifest
+- For NFS: ensures an `mmnfs` export exists, mounts the first CES IP on the client, runs a small write/read
+- For SMB: placeholder skip until `mmuserauth` + `mmsmb` export are part of deploy
+
+`mmnfs`, `mmces`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares; NFS export is created on first NFS sanity run if missing.

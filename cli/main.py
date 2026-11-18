@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "teardown":
         return _teardown(args)
     if args.command == "run-tests":
-        return _run_tests(args.context, args.env_name, args.suite, args.pytest_args)
+        return _run_tests(args)
     return 2
 
 
@@ -103,17 +103,26 @@ def _teardown(args: Args) -> int:
     return 0
 
 
-def _run_tests(context: str, env_name: str, suite: str, extra: list[str]) -> int:
+def _run_tests(args: Args) -> int:
     import pytest
 
+    from framework.context.loader import ROOT
+
+    work = args.work_dir or str(ROOT / "work")
     argv = [
-        suite,
+        args.suite,
         "--zypper-env-name",
-        env_name,
+        args.env_name,
         "--zypper-context",
-        context,
-        *extra,
+        args.context,
+        "--zypper-work-dir",
+        work,
     ]
+    if args.credentials:
+        argv.extend(["--zypper-credentials", args.credentials])
+    if args.configuration:
+        argv.extend(["--zypper-configuration", args.configuration])
+    argv.extend(args.pytest_args)
     return int(pytest.main(argv))
 
 

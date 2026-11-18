@@ -9,3 +9,26 @@
 Unit tests load the YAML under `deployments/` and `configs/`. They do not read `configs/credentials.yaml`. Deploy unit tests use `FakeCloudProvider` and `RecordingRunner` (`--dry-run`).
 
 `tests/unit/test_scale_verbs.py` locks argv for supported verbs. `tests/unit/test_toolkit.py` locks the HA install sequence. `tests/unit/test_deploy.py` covers provision, dry-run deploy, and teardown.
+
+## Live protocol IO (`run-tests`)
+
+Fixtures (`framework/fixtures/env.py`, `protocol_io.py`) load `work/context/<env>/run.yaml` and SSH with `credentials.yaml` `ssh_private_key`:
+
+| Fixture | Role |
+|---------|------|
+| `run_manifest` | Deploy output (CES IPs, protocols, clients, mount) |
+| `configured_protocols` / `ces_addresses` | From the manifest |
+| `client_private_ip` / `admin_private_ip` | SSH targets |
+| `ssh_runner` | `ParamikoRunner` |
+| `ensure_nfs_export` | Idempotent `mmnfs export add` when `nfs` is configured |
+| `nfs_mount` | Mount first CES IP on the client; umount on teardown |
+| `protocol` | Parametrized `nfs`/`smb`; skips if not in the manifest |
+
+Markers `nfs` / `smb` / `s3` are auto-skipped when that protocol is absent from `run.yaml`. NFS sanity writes a small file over the CES export; SMB is skipped until share/auth exist.
+
+```bash
+ceph-zypper run-tests \
+  --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
+  --env-name test-scale-003 \
+  -m "sanity and nfs"
+```

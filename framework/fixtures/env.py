@@ -77,15 +77,31 @@ def filesystem_mount(run_manifest: dict[str, Any]) -> str:
 
 @pytest.fixture(scope="session")
 def client_private_ip(run_manifest: dict[str, Any]) -> str:
+    """First CES protocol client (access=protocol); not the Scale/GPFS client."""
     clients = run_manifest.get("clients") or []
     if not isinstance(clients, list) or not clients:
-        pytest.skip("run manifest has no client VSIs")
+        pytest.skip("run manifest has no protocol client VSIs")
     first = clients[0]
     if not isinstance(first, dict):
         pytest.skip("invalid clients entry in run manifest")
     ip = str(first.get("private_ip") or "").strip()
     if not ip:
         pytest.skip("client private_ip is empty")
+    return ip
+
+
+@pytest.fixture(scope="session")
+def gpfs_client_private_ip(run_manifest: dict[str, Any]) -> str:
+    """First Scale client VSI (access=gpfs) for native POSIX IO."""
+    clients = run_manifest.get("scale_clients") or []
+    if not isinstance(clients, list) or not clients:
+        pytest.skip("run manifest has no scale_clients (access=gpfs)")
+    first = clients[0]
+    if not isinstance(first, dict):
+        pytest.skip("invalid scale_clients entry in run manifest")
+    ip = str(first.get("private_ip") or "").strip()
+    if not ip:
+        pytest.skip("scale client private_ip is empty")
     return ip
 
 

@@ -51,3 +51,9 @@ class CloudProvider(Protocol):
 
     def delete_volume(self, volume_id: str) -> None:
         """Delete an unattached volume."""
+
+    def enable_ip_spoofing(self, instance_id: str) -> None:
+        """Allow CES aliases / secondary IPs on the instance primary NIC or VNI."""
+
+    def bind_secondary_ip(self, instance_id: str, reserved_ip_id: str) -> None:
+        """Bind a reserved IP as a secondary address on the instance primary VNI."""

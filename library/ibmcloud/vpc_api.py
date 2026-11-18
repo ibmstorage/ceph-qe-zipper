@@ -187,11 +187,14 @@ class IbmVpcProvider:
         client = self._ensure_client()
         ids = self.lookup()
         volume_profile = str(self._ibm.get("volume_profile") or DEFAULT_VOLUME_PROFILE)
+        # allow_ip_spoofing is required so CES alias / secondary IPs are accepted
+        # by the VPC fabric when Scale hosts them on eth0.
         primary_nic = {
             "name": "eth0",
             "subnet": {"id": ids.subnet_id},
             "security_groups": [{"id": ids.security_group_id}],
             "primary_ip": {"id": reserved_ip_id},
+            "allow_ip_spoofing": True,
         }
         prototype: dict[str, Any] = {
             "name": name,
@@ -378,3 +381,109 @@ class IbmVpcProvider:
             client.delete_volume(volume_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("delete_volume %s: %s", volume_id, exc)
+
+    def enable_ip_spoofing(self, instance_id: str) -> None:
+        """Enable allow_ip_spoofing on the primary NIC and/or attached VNI."""
+        from ibm_vpc.vpc_v1 import NetworkInterfacePatch, VirtualNetworkInterfacePatch
+
+        client = self._ensure_client()
+        nic_id, vni_id = self._primary_nic_and_vni(instance_id)
+        if vni_id:
+            logger.info(
+                "Enabling IP spoofing on VNI %s (instance %s)",
+                vni_id,
+                instance_id,
+            )
+            client.update_virtual_network_interface(
+                vni_id,
+                VirtualNetworkInterfacePatch(allow_ip_spoofing=True),
+            )
+            return
+        if nic_id:
+            logger.info(
+                "Enabling IP spoofing on NIC %s (instance %s)",
+                nic_id,
+                instance_id,
+            )
+            client.update_instance_network_interface(
+                instance_id,
+                nic_id,
+                NetworkInterfacePatch(allow_ip_spoofing=True),
+            )
+            return
+        raise RuntimeError(f"instance {instance_id}: no primary NIC/VNI for IP spoofing")
+
+    def bind_secondary_ip(self, instance_id: str, reserved_ip_id: str) -> None:
+        """Bind ``reserved_ip_id`` as a secondary IP on the instance primary VNI."""
+        client = self._ensure_client()
+        _nic_id, vni_id = self._primary_nic_and_vni(instance_id)
+        if not vni_id:
+            raise RuntimeError(
+                f"instance {instance_id}: no virtual network interface; "
+                f"CES secondary IPs require a VNI (cannot bind reserved IP {reserved_ip_id})"
+            )
+        existing = client.list_virtual_network_interface_ips(vni_id).get_result().get("ips") or []
+        for item in existing:
+            if str(item.get("id") or "") == reserved_ip_id:
+                logger.info(
+                    "Reserved IP %s already bound on VNI %s (instance %s)",
+                    reserved_ip_id,
+                    vni_id,
+                    instance_id,
+                )
+                return
+        logger.info(
+            "Binding reserved IP %s as secondary on VNI %s (instance %s)",
+            reserved_ip_id,
+            vni_id,
+            instance_id,
+        )
+        client.add_virtual_network_interface_ip(vni_id, reserved_ip_id)
+
+    def _primary_nic_and_vni(self, instance_id: str) -> tuple[str, str]:
+        """Return (network_interface_id, virtual_network_interface_id); either may be empty."""
+        client = self._ensure_client()
+        instance = client.get_instance(instance_id).get_result()
+        vni_id = ""
+        nic_id = ""
+
+        attachments = instance.get("network_attachments") or []
+        if not attachments:
+            try:
+                attachments = (
+                    client.list_instance_network_attachments(instance_id)
+                    .get_result()
+                    .get("network_attachments")
+                    or []
+                )
+            except Exception as exc:  # noqa: BLE001 — older accounts may lack attachments API
+                logger.debug("list_instance_network_attachments %s: %s", instance_id, exc)
+                attachments = []
+        for attachment in attachments:
+            if not isinstance(attachment, dict):
+                continue
+            if attachment.get("is_primary") is False and vni_id:
+                continue
+            vni = attachment.get("virtual_network_interface") or {}
+            if isinstance(vni, dict) and vni.get("id"):
+                vni_id = str(vni["id"])
+                if attachment.get("is_primary") is True:
+                    break
+
+        primary = instance.get("primary_network_interface") or {}
+        if isinstance(primary, dict) and primary.get("id"):
+            nic_id = str(primary["id"])
+            if not vni_id:
+                try:
+                    nic = client.get_instance_network_interface(instance_id, nic_id).get_result()
+                    vni = nic.get("virtual_network_interface") or {}
+                    if isinstance(vni, dict) and vni.get("id"):
+                        vni_id = str(vni["id"])
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug(
+                        "get_instance_network_interface %s/%s: %s",
+                        instance_id,
+                        nic_id,
+                        exc,
+                    )
+        return nic_id, vni_id

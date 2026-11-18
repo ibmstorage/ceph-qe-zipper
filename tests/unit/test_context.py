@@ -46,6 +46,8 @@ def test_ha_context_shape() -> None:
     gui = [node.id for node in spec.nodes if "gui" in {role.value for role in node.roles}]
     assert gui == ["n4"]
     assert env.clients["client-1"].protocols == ("nfs", "smb")
+    assert env.clients["client-1"].access == "protocol"
+    assert env.clients["gpfs-client-1"].access == "gpfs"
     nsds = build_nsds(spec)
     assert len(nsds) == 9
     assert all(not item.secondary for item in nsds)

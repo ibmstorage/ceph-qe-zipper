@@ -77,6 +77,8 @@ class RecordingRunner:
                 return "/etc/yum.repos.d/redhat.repo\n"
             if len(argv) >= 3 and argv[0] == "bash" and "ansible-toolkit/spectrumscale" in argv[2]:
                 return "/usr/lpp/mmfs/6.0.1.2/ansible-toolkit/spectrumscale\n"
+            if len(argv) >= 3 and argv[0] == "bash" and "mountpoint" in argv[2]:
+                return "mounted\n"
             if argv[:2] == ["test", "-x"] and argv[-1].endswith("/spectrumscale"):
                 return ""
             # Scale 6.x: mmgetcluster is absent; mmlscluster is the real binary.

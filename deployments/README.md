@@ -37,7 +37,10 @@ When either replica count is 2, NSD volumes must sit in at least two failure gro
 | `infra` | `ibm_cloud` |
 | `count` | Number of client VSIs |
 | `os_profile` | Key under `os` |
-| `protocols` | Protocols this client will mount |
+| `access` | `protocol` (CES NFS/SMB/S3) or `gpfs` (Scale client POSIX). Default `protocol`. |
+| `protocols` | For `access: protocol` only — protocols this client will mount. Must be empty for `access: gpfs`. |
+
+Use separate client entries for CES vs GPFS. Never put both access modes on one VSI.
 
 ## HA example
 
@@ -85,7 +88,13 @@ context:
       infra: ibm_cloud
       count: 1
       os_profile: rhel9-default
+      access: protocol
       protocols: [nfs, smb]
+    gpfs-client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      access: gpfs
 ```
 
 The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `address_count: 1`.

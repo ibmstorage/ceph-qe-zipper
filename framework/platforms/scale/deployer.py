@@ -18,6 +18,7 @@ from library.ibmcloud.vpc_api import IbmVpcProvider
 from workflows.infra.ibm_cloud.provision import apply_endpoints, provision_cluster
 from workflows.infra.ibm_cloud.teardown import teardown_infra
 from workflows.scale.bootstrap import prepare_nodes, stage_installer
+from workflows.scale.gpfs_client import join_gpfs_clients
 from workflows.scale.hosts import ces_host_lines, ensure_host_lines
 from workflows.scale.toolkit import execute_toolkit
 
@@ -86,6 +87,7 @@ def deploy_environment(
         ensure_host_lines(client_ips, ces_lines, ssh, what="Client CES /etc/hosts")
     stage_installer(spec, ssh)
     execute_toolkit(spec, ssh)
+    join_gpfs_clients(spec, provisioned, ssh)
 
     root = env_work_root(work_dir, env.env_name)
     manifest = root / "run.yaml"

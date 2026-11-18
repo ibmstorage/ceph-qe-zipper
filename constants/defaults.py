@@ -12,6 +12,10 @@ TEARDOWN_LEVELS = ("ces", "scale", "all")
 
 PROTOCOLS = ("nfs", "smb", "s3")
 
+# How a client VSI consumes the cluster (never both on one host).
+# protocol = CES NFS/SMB/S3; gpfs = Scale client join + POSIX mount.
+CLIENT_ACCESS = ("protocol", "gpfs")
+
 NSD_USAGES = ("dataAndMetadata", "dataOnly", "metadataOnly")
 
 # How block devices are attached for NSD layout (not filesystem replica count).

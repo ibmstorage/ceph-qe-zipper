@@ -21,10 +21,14 @@ def test_provision_creates_nodes_clients_and_ces_ips() -> None:
     cloud = FakeCloudProvider()
     provisioned = provision_cluster(env, "scale-1", cloud)
     assert len(provisioned.nodes) == 4
-    assert len(provisioned.clients) == 1
+    assert len(provisioned.clients) == 2
+    assert {c.role for c in provisioned.clients} == {"client", "gpfs-client"}
     assert len(provisioned.ces_addresses) == 3
     assert all(node.private_ip for node in provisioned.nodes)
     assert provisioned.nodes[0].devices == ("/dev/vdb", "/dev/vdc", "/dev/vdd")
+    # CES reserved IPs bound as VPC secondaries on protocol nodes (n1/n2/n3).
+    assert len(cloud.secondary_ip_binds) == 3
+    assert len(cloud.ip_spoofing_enabled) == 3
 
 
 def test_apply_endpoints_fills_cluster_spec() -> None:

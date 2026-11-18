@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from constants.defaults import NSD_ACCESS, PROTOCOLS, NodeRole
+from constants.defaults import CLIENT_ACCESS, NSD_ACCESS, PROTOCOLS, NodeRole
 from framework.context.errors import ContextError
 from framework.context.models import ClusterSpec, EnvContext
 from framework.context.nsd import build_nsds
@@ -125,6 +125,18 @@ def _validate_client(client: object) -> None:
         raise ContextError(f"{client.client_id}: infra must be ibm_cloud")
     if client.count < 1:
         raise ContextError(f"{client.client_id}: count must be >= 1")
+    if client.access not in CLIENT_ACCESS:
+        raise ContextError(
+            f"{client.client_id}: access must be one of {CLIENT_ACCESS}, got {client.access!r}"
+        )
     unknown = [protocol for protocol in client.protocols if protocol not in PROTOCOLS]
     if unknown:
         raise ContextError(f"{client.client_id}: unsupported protocols {unknown}")
+    if client.access == "gpfs" and client.protocols:
+        raise ContextError(
+            f"{client.client_id}: access=gpfs must not list CES protocols "
+            "(use a separate protocol client for NFS/SMB)"
+        )
+    if client.access == "protocol" and not client.protocols:
+        # Allowed: provision a protocol-shaped VSI without exercising protocols yet.
+        pass

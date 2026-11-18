@@ -108,4 +108,4 @@ def test_deploy_installs_local_public_keys_on_all_hosts(tmp_path: Path) -> None:
     expected = {node.private_ip for node in cloud.instances.values()}
     uploaded_hosts = {host for host, _local, _remote in runner.uploads}
     assert expected <= uploaded_hosts
-    assert len(expected) == 5  # 4 scale + 1 client
+    assert len(expected) == 6  # 4 scale + protocol client + gpfs client

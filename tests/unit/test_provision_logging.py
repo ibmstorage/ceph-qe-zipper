@@ -19,8 +19,8 @@ def test_parallel_provision_creates_all_hosts() -> None:
     cloud = FakeCloudProvider()
     provisioned = provision_cluster(env, "scale-1", cloud, max_workers=4)
     assert len(provisioned.nodes) == 4
-    assert len(provisioned.clients) == 1
-    assert len(cloud.instances) == 5
+    assert len(provisioned.clients) == 2
+    assert len(cloud.instances) == 6
 
 
 def test_preflight_resolves_cloud_ids(caplog) -> None:

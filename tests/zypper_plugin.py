@@ -50,7 +50,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Skip protocol-marked tests when that protocol is not in the run manifest."""
+    """Skip protocol/gpfs markers when the run manifest does not cover them."""
     from framework.fixtures.env import get_runtime_context
 
     ctx = get_runtime_context()
@@ -60,11 +60,16 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if not isinstance(manifest, dict) or not manifest:
         return
     configured = {str(item) for item in (manifest.get("protocols") or ())}
-    if not configured:
-        return
+    scale_clients = manifest.get("scale_clients") or []
+    has_gpfs = isinstance(scale_clients, list) and bool(scale_clients)
     for item in items:
-        for protocol in ("nfs", "smb", "s3"):
-            if item.get_closest_marker(protocol) and protocol not in configured:
-                item.add_marker(
-                    pytest.mark.skip(reason=f"{protocol} not in run manifest protocols")
-                )
+        if configured:
+            for protocol in ("nfs", "smb", "s3"):
+                if item.get_closest_marker(protocol) and protocol not in configured:
+                    item.add_marker(
+                        pytest.mark.skip(reason=f"{protocol} not in run manifest protocols")
+                    )
+        if item.get_closest_marker("gpfs") and not has_gpfs:
+            item.add_marker(
+                pytest.mark.skip(reason="run manifest has no scale_clients (access=gpfs)")
+            )

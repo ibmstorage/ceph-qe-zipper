@@ -6,7 +6,7 @@ Each SSH session is independent: a `PATH` export does **not** carry to the next 
 
 Deploy order (maps to Install_IBM_Scale.md):
 
-1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs, data volumes, CES pool addresses
+1. `workflows/infra/ibm_cloud/provision.py` — reserved IPs, VSIs, data volumes, CES pool addresses; bind each CES IP as a VPC secondary on a protocol node VNI (with IP spoofing)
 2. `workflows/scale/bootstrap.py` `prepare_nodes` — **step 3** OS prereqs on every node + peer SSH from admin
 3. `workflows/scale/bootstrap.py` `stage_installer` — **step 4** silent installer on admin, then resolve toolkit path
 4. `workflows/scale/toolkit.py` — **step 5+** installation-toolkit verbs below (absolute binary, no PATH)
@@ -30,7 +30,9 @@ Deploy order (maps to Install_IBM_Scale.md):
 
 Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. After deploy, those counts are applied with `mmchfs` / `mmrestripefs` (max replicas come from FS create, typically 2). NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count.
 
-CES pool addresses from provision are written into `/etc/hosts` on every Scale node (as `ces-ip-1`, `ces-ip-2`, …) during mesh SSH setup, and on client VSIs after provision. That lets `mmces address add` resolve export IPs during `spectrumscale deploy` and lets clients resolve the same names for mounts.
+CES pool addresses from provision are written into `/etc/hosts` on every Scale node (as `ces-ip-1`, `ces-ip-2`, …) during mesh SSH setup, and on protocol client VSIs after provision. That lets `mmces address add` resolve export IPs during `spectrumscale deploy` and lets clients resolve the same names for mounts. VPC secondary bind makes those CES IPs reachable on the fabric.
+
+After the toolkit finishes, `workflows/scale/gpfs_client.py` joins any `access: gpfs` client VSIs (prereqs, mesh SSH, `spectrumscale node add`, install/deploy, `mmount`).
 
 These steps are not part of the sequence: CES address discovery by ping, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
 

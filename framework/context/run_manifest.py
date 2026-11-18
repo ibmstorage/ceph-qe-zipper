@@ -52,8 +52,22 @@ def write_run_manifest(
                 "instance_id": node.instance_id,
                 "private_ip": node.private_ip,
                 "reserved_ip_id": node.reserved_ip_id,
+                "access": "protocol",
             }
             for node in provisioned.clients
+            if node.role != "gpfs-client"
+        ],
+        "scale_clients": [
+            {
+                "id": node.node_id,
+                "name": node.name,
+                "instance_id": node.instance_id,
+                "private_ip": node.private_ip,
+                "reserved_ip_id": node.reserved_ip_id,
+                "access": "gpfs",
+            }
+            for node in provisioned.clients
+            if node.role == "gpfs-client"
         ],
         "cloud": {
             "vpc_id": provisioned.cloud.vpc_id,

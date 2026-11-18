@@ -18,6 +18,16 @@ _RHSM_DELAY = 8.0
 
 def ensure_subscription(spec: ClusterSpec, runner: CommandRunner) -> None:
     """Register each Scale node when the OS profile enables RHSM."""
+    hosts = [(node.name, node.private_ip) for node in spec.nodes if node.private_ip]
+    ensure_subscription_on_hosts(spec, runner, hosts)
+
+
+def ensure_subscription_on_hosts(
+    spec: ClusterSpec,
+    runner: CommandRunner,
+    hosts: list[tuple[str, str]],
+) -> None:
+    """Register the given (name, private_ip) hosts when RHSM is enabled."""
     rhsm = _rhsm_from_spec(spec)
     if rhsm is None or not rhsm.enabled:
         return
@@ -28,7 +38,8 @@ def ensure_subscription(spec: ClusterSpec, runner: CommandRunner) -> None:
             f"{spec.os_profile}: subscription.enabled is true but RHSM credentials "
             f"are incomplete ({exc}). Set rhel_subscription in credentials.yaml."
         ) from exc
-    hosts = [(node.name, node.private_ip) for node in spec.nodes if node.private_ip]
+    if not hosts:
+        return
     run_parallel(
         hosts,
         lambda item: _ensure_host(item[0], item[1], runner, rhsm),

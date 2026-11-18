@@ -66,6 +66,8 @@ class ClientSpec:
     os_profile: str
     count: int
     protocols: tuple[str, ...]
+    # protocol = CES NFS/SMB/S3 client VSI; gpfs = Scale client join + POSIX.
+    access: str = "protocol"
 
 
 @dataclass

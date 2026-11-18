@@ -79,6 +79,14 @@ def provision_cluster(
         ces_ips.append(address)
         ces_rip_ids.append(rip_id)
 
+    _bind_ces_ips_to_protocol_nodes(
+        provider,
+        spec,
+        nodes,
+        ces_reserved_ip_ids=tuple(ces_rip_ids),
+        ces_addresses=tuple(ces_ips),
+    )
+
     return ProvisionedCluster(
         env_name=env.env_name,
         cluster_id=cluster_id,
@@ -89,6 +97,47 @@ def provision_cluster(
         cloud=resolved,
         tags=tags_base,
     )
+
+
+def _bind_ces_ips_to_protocol_nodes(
+    provider: CloudProvider,
+    spec: ClusterSpec,
+    nodes: tuple[ProvisionedNode, ...],
+    *,
+    ces_reserved_ip_ids: tuple[str, ...],
+    ces_addresses: tuple[str, ...],
+) -> None:
+    """
+    Bind each CES reserved IP as a VPC secondary on a protocol node VNI.
+
+    Distribution matches toolkit even-coverage: ces[i] → protocol_nodes[i].
+    Without this bind, Scale may add the alias in-guest but the VPC fabric
+    never delivers packets (ARP / Destination Host Unreachable).
+    """
+    protocol_nodes = spec.protocol_nodes()
+    if not protocol_nodes or not ces_reserved_ip_ids:
+        return
+    if len(ces_reserved_ip_ids) != len(protocol_nodes):
+        raise RuntimeError(
+            f"{spec.cluster_id}: CES IP count ({len(ces_reserved_ip_ids)}) must equal "
+            f"protocol node count ({len(protocol_nodes)}) for secondary bind"
+        )
+    by_id = {node.node_id: node for node in nodes}
+    for index, protocol in enumerate(protocol_nodes):
+        provisioned = by_id.get(protocol.id)
+        if provisioned is None or not provisioned.instance_id:
+            raise RuntimeError(f"{spec.cluster_id}: protocol node {protocol.id} not provisioned")
+        rip_id = ces_reserved_ip_ids[index]
+        address = ces_addresses[index] if index < len(ces_addresses) else ""
+        logger.info(
+            "CES VPC bind: %s (%s) ← secondary %s (%s)",
+            provisioned.name,
+            provisioned.instance_id,
+            address or rip_id,
+            rip_id,
+        )
+        provider.enable_ip_spoofing(provisioned.instance_id)
+        provider.bind_secondary_ip(provisioned.instance_id, rip_id)
 
 
 def apply_endpoints(spec: ClusterSpec, provisioned: ProvisionedCluster) -> None:
@@ -155,6 +204,7 @@ def _reserve_clients(
 ) -> list[_PendingVsi]:
     pending: list[_PendingVsi] = []
     for client_id, client in env.clients.items():
+        role = "gpfs-client" if client.access == "gpfs" else "client"
         for index in range(client.count):
             name = f"{env.env_name}-{cluster_id}-{client_id}-{index}"
             rip_id, address = _ensure_reserved_ip(provider, f"{name}-ip", reuse=reuse)
@@ -162,7 +212,7 @@ def _reserve_clients(
                 _PendingVsi(
                     name=name,
                     node_id=f"{client_id}-{index}",
-                    role="client",
+                    role=role,
                     profile="bx2-2x8",
                     reserved_ip_id=rip_id,
                     private_ip_hint=address,
@@ -170,8 +220,9 @@ def _reserve_clients(
                     volume_capacity_gb=0,
                     tags={
                         **tags_base,
-                        TAG_ROLE: "client",
+                        TAG_ROLE: role,
                         "node-id": f"{client_id}-{index}",
+                        "client-access": client.access,
                     },
                 )
             )

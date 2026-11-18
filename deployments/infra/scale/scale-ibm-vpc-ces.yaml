@@ -42,4 +42,11 @@ context:
       infra: ibm_cloud
       count: 1
       os_profile: rhel9-default
+      access: protocol
       protocols: [nfs, smb]
+    # Dedicated Scale client (POSIX). Do not NFS-mount the same FS from this host.
+    gpfs-client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      access: gpfs

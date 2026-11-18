@@ -22,7 +22,7 @@ def test_default_reuses_existing_vsi_names() -> None:
     n1_id = first.nodes[0].instance_id
     second = provision_cluster(env, "scale-1", cloud, reuse=True)
     assert second.nodes[0].instance_id == n1_id
-    assert len(cloud.instances) == 5
+    assert len(cloud.instances) == 6
 
 
 def test_fresh_deploy_deletes_then_recreates(tmp_path: Path) -> None:
@@ -47,7 +47,7 @@ def test_fresh_deploy_deletes_then_recreates(tmp_path: Path) -> None:
     )
     assert cloud.deleted_instances
     assert set(cloud.instances) != old_ids or cloud.deleted_instances
-    assert len(cloud.instances) == 5
+    assert len(cloud.instances) == 6
 
 
 def test_cli_parses_fresh() -> None:

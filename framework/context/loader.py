@@ -234,12 +234,21 @@ def _node(raw: object, cluster_id: str) -> NodeSpec:
 def _client(client_id: str, raw: dict[str, Any], profiles: dict[str, Any]) -> ClientSpec:
     os_profile = _required_str(raw, "os_profile", client_id)
     _profile(profiles, "os", os_profile, _OS_KEYS)
+    protocols = tuple(str(item) for item in raw.get("protocols") or ())
+    access_raw = str(raw.get("access") or "").strip().lower()
+    if access_raw:
+        access = access_raw
+    elif protocols:
+        access = "protocol"
+    else:
+        access = "protocol"
     return ClientSpec(
         client_id=client_id,
         infra=str(raw.get("infra") or ""),
         os_profile=os_profile,
         count=int(raw.get("count", 0)),
-        protocols=tuple(str(item) for item in raw.get("protocols") or ()),
+        protocols=protocols,
+        access=access,
     )
 
 

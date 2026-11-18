@@ -28,7 +28,8 @@ def test_load_run_manifest_round_trip(tmp_path: Path) -> None:
         "ces_addresses": ["10.0.0.10", "10.0.0.11"],
         "protocols": ["nfs", "smb"],
         "filesystem_mount": "/ibm/scale_volume",
-        "clients": [{"id": "c1", "private_ip": "10.0.0.50"}],
+        "clients": [{"id": "c1", "private_ip": "10.0.0.50", "access": "protocol"}],
+        "scale_clients": [{"id": "g1", "private_ip": "10.0.0.51", "access": "gpfs"}],
         "nodes": [{"id": "n4", "private_ip": "10.0.0.14"}],
     }
     path = root / "run.yaml"
@@ -36,6 +37,7 @@ def test_load_run_manifest_round_trip(tmp_path: Path) -> None:
     loaded = load_run_manifest(path)
     assert loaded["ces_addresses"] == ["10.0.0.10", "10.0.0.11"]
     assert loaded["protocols"] == ["nfs", "smb"]
+    assert loaded["scale_clients"][0]["access"] == "gpfs"
 
 
 def test_pytest_configure_injects_manifest(tmp_path: Path) -> None:

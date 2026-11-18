@@ -17,6 +17,8 @@ class FakeCloudProvider:
         self.volumes: dict[str, str] = {}
         self.deleted_instances: list[str] = []
         self.deleted_ips: list[str] = []
+        self.secondary_ip_binds: list[tuple[str, str]] = []
+        self.ip_spoofing_enabled: list[str] = []
         self._ip_seq = 10
         self._lock = threading.Lock()
         self._ids = CloudIds(
@@ -124,3 +126,18 @@ class FakeCloudProvider:
 
     def delete_volume(self, volume_id: str) -> None:
         self.volumes.pop(volume_id, None)
+
+    def enable_ip_spoofing(self, instance_id: str) -> None:
+        with self._lock:
+            if instance_id not in self.ip_spoofing_enabled:
+                self.ip_spoofing_enabled.append(instance_id)
+
+    def bind_secondary_ip(self, instance_id: str, reserved_ip_id: str) -> None:
+        with self._lock:
+            if instance_id not in self.instances:
+                raise RuntimeError(f"unknown instance {instance_id}")
+            if reserved_ip_id not in self.reserved_ips:
+                raise RuntimeError(f"unknown reserved IP {reserved_ip_id}")
+            pair = (instance_id, reserved_ip_id)
+            if pair not in self.secondary_ip_binds:
+                self.secondary_ip_binds.append(pair)

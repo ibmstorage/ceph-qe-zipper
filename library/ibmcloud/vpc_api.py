@@ -8,6 +8,8 @@ import time
 from typing import Any
 
 from constants.defaults import (
+    CREATE_VSI_ATTEMPTS,
+    CREATE_VSI_RETRY_DELAY,
     DEFAULT_VOLUME_PROFILE,
     SSH_POLL_INTERVAL,
     TAG_ROLE,
@@ -190,10 +192,13 @@ class IbmVpcProvider:
         volume_profile = str(self._ibm.get("volume_profile") or DEFAULT_VOLUME_PROFILE)
         # CES secondary reserved IPs require a VNI (classic primary_network_interface
         # cannot bind secondaries). allow_ip_spoofing lets Scale host CES aliases.
+        # VNI names are unique across the VPC — never reuse a fixed name like "eth0".
+        vni_name = _vni_name_for_instance(name)
         primary_attachment = {
             "name": "eth0",
             "virtual_network_interface": {
-                "name": "eth0",
+                "name": vni_name,
+                "auto_delete": True,
                 "subnet": {"id": ids.subnet_id},
                 "allow_ip_spoofing": True,
                 "primary_ip": {"id": reserved_ip_id},
@@ -225,13 +230,14 @@ class IbmVpcProvider:
                 for index in range(volume_count)
             ]
         logger.info(
-            "Creating VSI %s profile=%s volumes=%s zone=%s",
+            "Creating VSI %s profile=%s volumes=%s zone=%s vni=%s",
             name,
             profile,
             volume_count,
             zone,
+            vni_name,
         )
-        created = client.create_instance(prototype).get_result()
+        created = self._create_instance(client, prototype, label=name)
         instance_id = str(created["id"])
         self._tag_instance(instance_id, tags)
         running = self._wait_running(instance_id, name=name)
@@ -248,6 +254,35 @@ class IbmVpcProvider:
             node.private_ip,
         )
         return node
+
+    def _create_instance(
+        self,
+        client: Any,
+        prototype: dict[str, Any],
+        *,
+        label: str,
+    ) -> dict[str, Any]:
+        """POST /instances with retries on transient VPC API errors (429/5xx)."""
+        last: BaseException | None = None
+        for attempt in range(1, CREATE_VSI_ATTEMPTS + 1):
+            try:
+                result: dict[str, Any] = client.create_instance(prototype).get_result()
+                return result
+            except Exception as exc:  # noqa: BLE001 — inspect then retry or raise
+                last = exc
+                if not _is_transient_api_error(exc) or attempt >= CREATE_VSI_ATTEMPTS:
+                    raise RuntimeError(f"create_instance {label}: {exc}") from exc
+                logger.warning(
+                    "create_instance %s failed (attempt %s/%s): %s; retrying in %.1fs",
+                    label,
+                    attempt,
+                    CREATE_VSI_ATTEMPTS,
+                    exc,
+                    CREATE_VSI_RETRY_DELAY,
+                )
+                time.sleep(CREATE_VSI_RETRY_DELAY)
+        assert last is not None
+        raise RuntimeError(f"create_instance {label}: {last}") from last
 
     def _node_from_instance(
         self,
@@ -540,6 +575,41 @@ class IbmVpcProvider:
                         exc,
                     )
         return nic_id, vni_id
+
+
+def _vni_name_for_instance(instance_name: str) -> str:
+    """
+    Build a VPC-unique VNI name from the instance name.
+
+    IBM requires VNI names unique across the VPC (not just the instance).
+    Reusing a fixed name like ``eth0`` makes parallel creates fail with 500.
+    """
+    base = f"{instance_name}-vni".lower().replace("_", "-")
+    cleaned = "".join(ch if ch.isalnum() or ch == "-" else "-" for ch in base)
+    while "--" in cleaned:
+        cleaned = cleaned.replace("--", "-")
+    cleaned = cleaned.strip("-") or "vni"
+    return cleaned[:63]
+
+
+def _is_transient_api_error(exc: BaseException) -> bool:
+    """True for rate-limit / server errors that are worth retrying."""
+    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if status in (429, 500, 502, 503, 504):
+        return True
+    text = str(exc).lower()
+    return any(
+        token in text
+        for token in (
+            "status code: 429",
+            "status code: 500",
+            "status code: 502",
+            "status code: 503",
+            "status code: 504",
+            "internal server error",
+            "too many requests",
+        )
+    )
 
 
 def _primary_address_and_rip(instance: dict[str, Any]) -> tuple[str, str]:

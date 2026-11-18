@@ -20,7 +20,7 @@ Fixtures (`framework/fixtures/env.py`, `protocol_io.py`) load `work/context/<env
 | `configured_protocols` / `ces_addresses` | From the manifest |
 | `client_private_ip` / `admin_private_ip` | SSH targets |
 | `ssh_runner` | `ParamikoRunner` |
-| `ensure_nfs_export` | Idempotent `mmnfs export add` when `nfs` is configured |
+| `ensure_nfs_export` | Idempotent file auth (`mmuserauth` userdefined) + `mmnfs export add` when `nfs` is configured |
 | `nfs_mount` | Mount first CES IP on the client; umount on teardown |
 | `protocol` | Parametrized `nfs`/`smb`; skips if not in the manifest |
 

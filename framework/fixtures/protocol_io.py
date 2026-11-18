@@ -19,6 +19,49 @@ _NFS_CLIENT_SPEC = "*(Access_Type=RW,squash=no_root_squash)"
 _MOUNT_ROOT = "/mnt/ceph-zypper"
 
 
+def file_auth_configured(service_list_output: str) -> bool:
+    """True when ``mmuserauth service list`` shows FILE access is set (any type)."""
+    text = service_list_output or ""
+    if "FILE access not configured" in text:
+        return False
+    return "FILE access configuration" in text
+
+
+def ensure_file_userdefined_auth(runner: CommandRunner, host: str) -> None:
+    """
+    Ensure CES file authentication exists so ``mmnfs export add`` can succeed.
+
+    Scale rejects exports while auth is ``none``. Lab NFS uses userdefined (AUTH_SYS);
+    skip create when any FILE auth is already present.
+    """
+    mmuserauth = resolve_mm_binary(runner, host, "mmuserauth")
+    listed = runner.run(host, [mmuserauth, "service", "list"])
+    if file_auth_configured(listed):
+        logger.info("CES file authentication already configured on %s", host)
+        return
+    logger.info(
+        "Configuring CES file authentication (userdefined) on %s before NFS export",
+        host,
+    )
+    runner.run(
+        host,
+        [
+            mmuserauth,
+            "service",
+            "create",
+            "--data-access-method",
+            "file",
+            "--type",
+            "userdefined",
+        ],
+    )
+    listed = runner.run(host, [mmuserauth, "service", "list"])
+    if not file_auth_configured(listed):
+        raise RuntimeError(
+            f"mmuserauth service create did not configure FILE access; service list:\n{listed}"
+        )
+
+
 @pytest.fixture(scope="session")
 def ensure_nfs_export(
     configured_protocols: tuple[str, ...],
@@ -26,9 +69,10 @@ def ensure_nfs_export(
     filesystem_mount: str,
     ssh_runner: CommandRunner,
 ) -> str:
-    """Create the NFS export for filesystem_mount if missing (idempotent)."""
+    """Ensure file auth + NFS export for filesystem_mount (idempotent)."""
     if "nfs" not in configured_protocols:
         pytest.skip("nfs not in run manifest protocols")
+    ensure_file_userdefined_auth(ssh_runner, admin_private_ip)
     mmnfs = resolve_mm_binary(ssh_runner, admin_private_ip, "mmnfs")
     listed = ssh_runner.run(admin_private_ip, [mmnfs, "export", "list"])
     if filesystem_mount in listed:

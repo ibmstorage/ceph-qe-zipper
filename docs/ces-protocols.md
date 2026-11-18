@@ -11,7 +11,7 @@ Client tests mount from a client VSI using the CES address and the filesystem mo
 `ceph-zypper run-tests` loads `work/context/<env>/run.yaml` and:
 
 - Skips `nfs`/`smb`/`s3` markers when that protocol is not in the manifest
-- For NFS: ensures an `mmnfs` export exists, mounts the first CES IP on the client, runs a small write/read
-- For SMB: placeholder skip until `mmuserauth` + `mmsmb` export are part of deploy
+- For NFS: ensures CES file auth (`mmuserauth` userdefined) and an `mmnfs` export, mounts the first CES IP on the client, runs a small write/read
+- For SMB: placeholder skip until AD/LDAP auth + `mmsmb` export are part of deploy (userdefined is NFS-oriented)
 
-`mmnfs`, `mmces`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares; NFS export is created on first NFS sanity run if missing.
+`mmnfs`, `mmces`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares. On first NFS sanity run, if missing: `mmuserauth service create --data-access-method file --type userdefined`, then `mmnfs export add`.

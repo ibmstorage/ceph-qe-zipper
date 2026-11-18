@@ -1,6 +1,6 @@
 # IBM Cloud names match ceph-qe-interop profile ibm_cloud.profiles.qe_eu.
 # The API key stays in credentials.yaml (accounts.ibm_qe), same block as interop.
-# Zone is left empty: the subnet sn-ceph-integration-01 supplies it when VSIs are created.
+# Zone is left empty: the subnet sn-rgw-eu-de-1 supplies it when VSIs are created.
 # RHEL guests boot from the custom image rhel-98-server-amd64-kvm (resource group qe, eu-de).
 # Interop does not define a Storage Scale installer path.
 
@@ -8,16 +8,17 @@ ibm_cloud:
   qe_eu_scale:
     credential_profile: ibm_qe
     region: eu-de
-    resource_group: qe-infra
-    vpc_name: vpc-ceph-integration
-    subnet_name: sn-ceph-integration-01
-    security_group: sg-ceph-integration
+    resource_group: qe
+    vpc_name: vpc-rgw
+    subnet_name: sn-rgw-eu-de-1
+    security_group: sg-rgw
     # IBM Cloud SSH keys already registered in the account. All are attached at VSI create.
     # Add more names here to grant every matching private key first-boot access.
     # Singular ssh_key_name still works. Local .pub files go in credentials.yaml
     # ssh_authorized_keys (appended after create), not here.
     ssh_key_names:
       - ceph-qe-sa
+      - ceph-qe-sa-svc
       # - another-vpc-key-already-in-ibm-cloud
     zone: ""
 

@@ -8,11 +8,11 @@
 |-------|----------|---------|
 | `credential_profile` | no | Key under `accounts` in credentials.yaml. The lab profile uses `ibm_qe`. |
 | `region` | yes | IBM Cloud region. Lab value: `eu-de`. |
-| `resource_group` | no | IBM resource group. Lab value: `qe-infra`. |
-| `vpc_name` | yes | Existing VPC. Lab value: `vpc-ceph-integration`. |
-| `subnet_name` | yes | Existing subnet. Lab value: `sn-ceph-integration-01`. |
-| `security_group` | yes | Existing security group. Lab value: `sg-ceph-integration`. |
-| `ssh_key_names` | yes* | List of SSH key **names already registered in IBM Cloud**. Every listed key is attached to each VSI at create. Lab default: `[ceph-qe-sa]`. |
+| `resource_group` | no | IBM resource group. Lab value: `qe`. |
+| `vpc_name` | yes | Existing VPC. Lab value: `vpc-rgw`. |
+| `subnet_name` | yes | Existing subnet. Lab value: `sn-rgw-eu-de-1`. |
+| `security_group` | yes | Existing security group. Lab value: `sg-rgw`. |
+| `ssh_key_names` | yes* | List of SSH key **names already registered in IBM Cloud**. Every listed key is attached to each VSI at create. Lab default: `[ceph-qe-sa, ceph-qe-sa-svc]`. |
 | `ssh_key_name` | yes* | Singular form still accepted. Prefer `ssh_key_names` when more than one key is needed. |
 | `zone` | yes | Availability zone. Empty means use the zone of `subnet_name`. |
 
@@ -30,7 +30,7 @@ Lab-specific image profiles live under `os` in `configuration.yaml`. Shared per-
 | `release` | no | Catalog id such as `rhel-9` → `configs/os/rhel-9.yaml`. Overrides the default `family-major` name. |
 | `minor` | no | OS minor version. Lab image is 9.8. |
 | `image_name` | yes | VPC custom image name. Lab value: `rhel-98-server-amd64-kvm`. |
-| `image_resource_group` | no | Resource group of that image. Lab value: `qe` (not `qe-infra`). |
+| `image_resource_group` | no | Resource group of that image. Lab value: `qe`. |
 | `image_region` | no | Region where the image is registered. Lab value: `eu-de`. |
 | `subscription.enabled` | no | When `true`, register each Scale node with `subscription-manager` before `dnf`. Needed for RHEL BYOL images with empty yum repos. |
 | `subscription.repos` | no | RHSM repository ids to `--enable`. When omitted and enabled, loaded from `configs/os/<release>.yaml`. |

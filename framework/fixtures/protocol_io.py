@@ -98,6 +98,54 @@ def protocol(request: pytest.FixtureRequest, configured_protocols: tuple[str, ..
     return name
 
 
+def mount_nfs_with_ces_fallback(
+    runner: CommandRunner,
+    client_host: str,
+    *,
+    ces_addresses: tuple[str, ...] | list[str],
+    export_path: str,
+    mountpoint: str,
+) -> str:
+    """
+    Try each CES IP until ``mount -t nfs`` succeeds. Umount between failed attempts.
+
+    Returns the CES IP that worked. Raises if every address fails.
+    """
+    addresses = [ip for ip in ces_addresses if ip]
+    if not addresses:
+        raise RuntimeError("no CES addresses available for NFS mount")
+    errors: list[str] = []
+    for ces_ip in addresses:
+        target = f"{ces_ip}:{export_path}"
+        logger.info("Attempting NFS mount %s -> %s", target, mountpoint)
+        try:
+            runner.run(
+                client_host,
+                [
+                    "mount",
+                    "-t",
+                    "nfs",
+                    "-o",
+                    "vers=4.1,sec=sys",
+                    target,
+                    mountpoint,
+                ],
+            )
+            logger.info("NFS mount succeeded using CES IP %s", ces_ip)
+            return ces_ip
+        except RuntimeError as exc:
+            errors.append(f"{ces_ip}: {exc}")
+            logger.warning("NFS mount via CES IP %s failed: %s", ces_ip, exc)
+            try:
+                runner.run(client_host, ["umount", "-f", mountpoint])
+            except RuntimeError:
+                pass
+    raise RuntimeError(
+        "NFS mount failed on all CES IPs "
+        f"({', '.join(addresses)}). Last errors: " + " | ".join(errors[-3:])
+    )
+
+
 @pytest.fixture
 def nfs_mount(
     ensure_nfs_export: str,
@@ -107,27 +155,21 @@ def nfs_mount(
     configured_protocols: tuple[str, ...],
 ) -> Iterator[tuple[str, str]]:
     """
-    Mount the first CES address over NFS on the client VSI.
+    Mount a CES address over NFS on the protocol client (try each CES IP).
 
     Yields ``(ces_ip, mountpoint)`` and always attempts umount.
     """
     if "nfs" not in configured_protocols:
         pytest.skip("nfs not in run manifest protocols")
-    ces_ip = ces_addresses[0]
     mountpoint = f"{_MOUNT_ROOT}/nfs-{uuid.uuid4().hex[:8]}"
     export_path = ensure_nfs_export
     ssh_runner.run(client_private_ip, ["mkdir", "-p", mountpoint])
-    ssh_runner.run(
+    ces_ip = mount_nfs_with_ces_fallback(
+        ssh_runner,
         client_private_ip,
-        [
-            "mount",
-            "-t",
-            "nfs",
-            "-o",
-            "vers=4.1,sec=sys",
-            f"{ces_ip}:{export_path}",
-            mountpoint,
-        ],
+        ces_addresses=ces_addresses,
+        export_path=export_path,
+        mountpoint=mountpoint,
     )
     try:
         yield ces_ip, mountpoint

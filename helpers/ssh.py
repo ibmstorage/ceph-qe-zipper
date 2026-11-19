@@ -38,6 +38,8 @@ class RecordingRunner:
         self._rhsm_registered: set[str] = set()
         self._lock = threading.Lock()
         self._nsd_devices: set[tuple[str, str]] = set()
+        # CES IP → node name for ``mmces address list`` / ``move`` unit stubs.
+        self._ces_address_owners: dict[str, str] = {}
 
     def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
         del secret  # RecordingRunner never logs; flag kept for Protocol parity.
@@ -101,6 +103,20 @@ class RecordingRunner:
                     )
                 self._nsd_devices.add(key)
                 return f"[ INFO  ] NSD added for {device}\n"
+            # CES address pin stubs (``mmces address list|move|policy``).
+            if len(argv) >= 3 and argv[0].endswith("/mmces") and argv[1:3] == ["address", "list"]:
+                lines = ["Address             Node", "--------------------------------"]
+                for ip, node in sorted(self._ces_address_owners.items()):
+                    lines.append(f"{ip:<20}{node}")
+                return "\n".join(lines) + "\n"
+            if len(argv) >= 3 and argv[0].endswith("/mmces") and argv[1:3] == ["address", "move"]:
+                ces_ip = argv[argv.index("--ces-ip") + 1] if "--ces-ip" in argv else ""
+                ces_node = argv[argv.index("--ces-node") + 1] if "--ces-node" in argv else ""
+                if ces_ip and ces_node:
+                    self._ces_address_owners[ces_ip] = ces_node
+                return f"mmces address move: {ces_ip} -> {ces_node}\n"
+            if len(argv) >= 3 and argv[0].endswith("/mmces") and argv[1:3] == ["address", "policy"]:
+                return f"mmces address policy {argv[3] if len(argv) > 3 else ''}\n"
             return ""
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:

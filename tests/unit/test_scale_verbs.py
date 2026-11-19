@@ -116,15 +116,31 @@ def test_mm_verbs() -> None:
     MmCes(runner, "h").service("list")
     MmCes(runner, "h", binary="/usr/lpp/mmfs/bin/mmces").service("list", all_nodes=True)
     MmCes(runner, "h").service("enable", "smb")
+    MmCes(runner, "h").address_list()
+    MmCes(runner, "h").address_move("192.0.2.10", ces_node="scale-n1")
+    MmCes(runner, "h").address_policy("node-affinity")
     MmNfs(runner, "h").export("list")
     MmUserAuth(runner, "h").service_create(data_access_method="file", auth_type="userdefined")
     assert runner.calls[0][1] == ["mmces", "service", "list"]
     assert runner.calls[1][1] == ["/usr/lpp/mmfs/bin/mmces", "service", "list", "-a"]
     assert runner.calls[2][1] == ["mmces", "service", "enable", "SMB"]
-    assert runner.calls[3][1] == ["mmnfs", "export", "list"]
-    assert runner.calls[4][1][0:3] == ["mmuserauth", "service", "create"]
+    assert runner.calls[3][1] == ["mmces", "address", "list"]
+    assert runner.calls[4][1] == [
+        "mmces",
+        "address",
+        "move",
+        "--ces-ip",
+        "192.0.2.10",
+        "--ces-node",
+        "scale-n1",
+    ]
+    assert runner.calls[5][1] == ["mmces", "address", "policy", "node-affinity"]
+    assert runner.calls[6][1] == ["mmnfs", "export", "list"]
+    assert runner.calls[7][1][0:3] == ["mmuserauth", "service", "create"]
     with pytest.raises(UnsupportedScaleCommand):
         MmCes(runner, "h").service("restart")
+    with pytest.raises(UnsupportedScaleCommand):
+        MmCes(runner, "h").address_policy("round-robin")
     with pytest.raises(UnsupportedScaleCommand):
         MmNfs(runner, "h").export("change", "/ibm/scale_volume")
 

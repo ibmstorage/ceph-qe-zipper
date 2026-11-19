@@ -54,6 +54,19 @@ def test_toolkit_argv_for_ha_context() -> None:
     assert [SCALE_BIN, "config", "perfmon", "-r", "on"] in argv
     assert [SCALE_BIN, "callhome", "disable"] in argv
     assert argv[-1] == [MM_BIN]
+    # After deploy: pin CES IPs to protocol_nodes[i] + node-affinity (VPC static bind).
+    assert ["/usr/lpp/mmfs/bin/mmces", "address", "list"] in argv
+    assert [
+        "/usr/lpp/mmfs/bin/mmces",
+        "address",
+        "policy",
+        "node-affinity",
+    ] in argv
+    assert runner._ces_address_owners == {
+        "192.0.2.10": "scale-n1",
+        "192.0.2.11": "scale-n2",
+        "192.0.2.12": "scale-n3",
+    }
     # HA context has replicas 2/2 → mmchfs + mmrestripefs after deploy.
     assert ["/usr/lpp/mmfs/bin/mmchfs", "scale_volume", "-r", "2", "-m", "2"] in argv
     assert ["/usr/lpp/mmfs/bin/mmrestripefs", "scale_volume", "-R"] in argv

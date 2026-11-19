@@ -26,8 +26,9 @@ Deploy order (maps to Install_IBM_Scale.md):
 10. `spectrumscale install --precheck` then `spectrumscale install`
 11. `spectrumscale deploy --precheck` then `spectrumscale deploy` (creates the filesystem; toolkit default replicas are usually 1)
 12. If deploy fails during `mmces service enable` because of `mmfsEnvLock` / “Failed to obtain the local environment update lock”: verify `mmlscluster`, wait for the lock (`mmcommon showlocks`), then retry `mmces service enable <PROTO>` for each missing protocol from `mmces service list -a` — **3 attempts**, **30s** apart (lock poll up to ~60s before each attempt). Other deploy failures are not retried.
-13. When context `data_replicas` / `metadata_replicas` are greater than 1: `mmchfs <fs> -r <data> -m <metadata>` then `mmrestripefs <fs> -R`, verified with `mmlsfs <fs> -r -R -m -M`
-14. `nsd list`, `filesystem list`, `config gpfs --list`, then resolve + run `mmlscluster`
+13. Pin CES pool IPs to `protocol_nodes[i]` (`mmces address move --ces-ip … --ces-node …`) to match VPC secondary binds, then `mmces address policy node-affinity` (see `workflows/scale/ces_address_pin.py`)
+14. When context `data_replicas` / `metadata_replicas` are greater than 1: `mmchfs <fs> -r <data> -m <metadata>` then `mmrestripefs <fs> -R`, verified with `mmlsfs <fs> -r -R -m -M`
+15. `nsd list`, `filesystem list`, `config gpfs --list`, then resolve + run `mmlscluster`
 
 Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. After deploy, those counts are applied with `mmchfs` / `mmrestripefs` (max replicas come from FS create, typically 2). NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count.
 

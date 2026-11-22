@@ -37,6 +37,12 @@ VSI_POLL_INTERVAL = 15
 # Parallel create/SSH wait workers for Scale + client VSIs.
 PROVISION_MAX_WORKERS = 8
 
+# CES enable recovery after spectrumscale deploy hits mmfsEnvLock (Scale lock wait ~30s).
+CES_ENABLE_ATTEMPTS = 3
+CES_ENABLE_RETRY_DELAY = 30.0
+CES_LOCK_WAIT_ATTEMPTS = 6
+CES_LOCK_WAIT_DELAY = 10.0
+
 
 class NodeRole(enum.StrEnum):
     """Installation-toolkit node roles. Flags are applied in this order."""

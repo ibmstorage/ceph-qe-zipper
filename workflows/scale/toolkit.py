@@ -11,6 +11,11 @@ from helpers.ssh import CommandRunner
 from library.scale.mm import MmChfs, MmGetCluster, MmLsFs, MmRestripeFs
 from library.scale.paths import resolve_mm_binary, resolve_spectrumscale
 from library.scale.spectrumscale import SpectrumScale
+from workflows.scale.ces_address_pin import pin_ces_addresses_to_vpc_layout
+from workflows.scale.ces_enable_recover import (
+    is_ces_env_lock_failure,
+    recover_ces_protocols_after_lock,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +53,10 @@ def execute_toolkit(spec: ClusterSpec, runner: CommandRunner) -> None:
     scale.install(precheck=True)
     scale.install()
     scale.deploy(precheck=True)
-    scale.deploy()
+    _deploy_with_ces_lock_recovery(spec, runner, scale, admin.private_ip)
+    # Keep CES IPs on the same protocol nodes as VPC secondaries (lab static bind).
+    if spec.ces.addresses:
+        pin_ces_addresses_to_vpc_layout(spec, runner, admin.private_ip)
     # Toolkit create defaults to replica 1; apply FilesystemSpec after the FS exists.
     _apply_filesystem_replicas(spec, runner, admin.private_ip)
     scale.nsd_list()
@@ -90,3 +98,18 @@ def _apply_filesystem_replicas(spec: ClusterSpec, runner: CommandRunner, host: s
     MmRestripeFs(runner, host, binary=restripe_bin).apply_replication(fs_name)
     shown = MmLsFs(runner, host, binary=lsfs_bin).show_replicas(fs_name)
     logger.info("Filesystem %s replica settings after apply:\n%s", fs_name, shown.strip())
+
+
+def _deploy_with_ces_lock_recovery(
+    spec: ClusterSpec,
+    runner: CommandRunner,
+    scale: SpectrumScale,
+    host: str,
+) -> None:
+    """Run ``spectrumscale deploy``; on CES mmfsEnvLock enable failure, recover via mmces."""
+    try:
+        scale.deploy()
+    except RuntimeError as exc:
+        if not is_ces_env_lock_failure(exc):
+            raise
+        recover_ces_protocols_after_lock(spec, runner, host, original=exc)

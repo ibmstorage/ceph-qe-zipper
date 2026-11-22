@@ -22,7 +22,7 @@ Fixtures (`framework/fixtures/env.py`, `protocol_io.py`) load `work/context/<env
 | `gpfs_client_private_ip` | Scale client (`access=gpfs`) SSH target |
 | `ssh_runner` | `ParamikoRunner` |
 | `ensure_nfs_export` | Idempotent file auth (`mmuserauth` userdefined) + `mmnfs export add` when `nfs` is configured |
-| `nfs_mount` | Mount first CES IP on the protocol client; umount on teardown |
+| `nfs_mount` | Mount a CES IP on the protocol client (try each pool address); umount on teardown |
 | `protocol` | Parametrized `nfs`/`smb`; skips if not in the manifest |
 
 Markers `nfs` / `smb` / `s3` are auto-skipped when that protocol is absent from `run.yaml`. Marker `gpfs` skips when `scale_clients` is empty. NFS sanity writes over the CES export; GPFS sanity writes on the POSIX mount; SMB is skipped until share/auth exist.

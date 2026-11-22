@@ -117,6 +117,21 @@ class RecordingRunner:
                 return f"mmces address move: {ces_ip} -> {ces_node}\n"
             if len(argv) >= 3 and argv[0].endswith("/mmces") and argv[1:3] == ["address", "policy"]:
                 return f"mmces address policy {argv[3] if len(argv) > 3 else ''}\n"
+            # CES S3 (mms3) stubs for toolkit unit tests.
+            if len(argv) >= 2 and argv[0].endswith("/mms3") and argv[1] == "config":
+                return "port: 6001\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "list"]:
+                return "Name\nzypper-s3\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "create"]:
+                return (
+                    "Account created successfully\n"
+                    "Access Key             Secret Key\n"
+                    "UNITTESTACCESSKEY12    UNITTESTSECRETKEYVALUE0000000000000001\n"
+                )
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["bucket", "list"]:
+                return "Name\nzypper-test\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["bucket", "create"]:
+                return "Bucket created successfully\n"
             return ""
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:

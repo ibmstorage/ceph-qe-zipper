@@ -1,0 +1,58 @@
+# Dedicated CES protocol nodes (off NSD) with CES S3 only (NooBaa NSFS).
+# NSD/quorum on n1–n3; admin on n4; protocol-only p1–p2 serve S3 (no NFS/SMB).
+context:
+  clusters:
+    scale-1:
+      platform: scale
+      infra: ibm_cloud
+      infra_profile: qe_eu_scale
+      os_profile: rhel9-default
+      scale_profile: scale-6.0-toolkit
+      nodes:
+        - id: n1
+          instance_profile: bx2-8x32
+          roles: [quorum, manager, nsd]
+          failure_group: 1
+          data_volumes: { count: 3, capacity_gb: 100 }
+        - id: n2
+          instance_profile: bx2-8x32
+          roles: [quorum, manager, nsd]
+          failure_group: 2
+          data_volumes: { count: 3, capacity_gb: 100 }
+        - id: n3
+          instance_profile: bx2-8x32
+          roles: [quorum, manager, nsd]
+          failure_group: 3
+          data_volumes: { count: 3, capacity_gb: 100 }
+        - id: n4
+          instance_profile: bx2-4x16
+          roles: [quorum, gui, admin]
+        - id: p1
+          instance_profile: bx2-8x32
+          roles: [protocol]
+        - id: p2
+          instance_profile: bx2-8x32
+          roles: [protocol]
+      filesystem:
+        name: scale_volume
+        mount: /ibm/scale_volume
+        nsd_access: local
+        data_replicas: 2
+        metadata_replicas: 2
+      services:
+        ces:
+          profile: ces-default
+          protocols: [s3]
+          address_count: 2
+  clients:
+    client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      access: protocol
+      protocols: [s3]
+    gpfs-client-1:
+      infra: ibm_cloud
+      count: 1
+      os_profile: rhel9-default
+      access: gpfs

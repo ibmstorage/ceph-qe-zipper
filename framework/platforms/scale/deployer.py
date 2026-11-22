@@ -91,6 +91,7 @@ def deploy_environment(
 
     root = env_work_root(work_dir, env.env_name)
     manifest = root / "run.yaml"
+    s3_meta = spec.resolved.get("s3")
     write_run_manifest(
         manifest,
         env_name=env.env_name,
@@ -98,6 +99,7 @@ def deploy_environment(
         provisioned=provisioned,
         protocols=spec.ces.protocols,
         filesystem_mount=spec.filesystem.mount,
+        s3=s3_meta if isinstance(s3_meta, dict) else None,
     )
     logger.info("Wrote run manifest %s", manifest)
     return manifest

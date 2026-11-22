@@ -14,6 +14,7 @@ dependencies = [
     "ibm-vpc>=0.28.0,<1.0.0",
     "ibm-cloud-sdk-core>=3.20.0,<4.0.0",
     "ibm-platform-services>=0.59.0,<1.0.0",
+    "boto3>=1.34.0,<2.0.0",
 ]
 
 [project.optional-dependencies]

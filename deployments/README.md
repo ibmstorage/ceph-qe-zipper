@@ -98,3 +98,13 @@ context:
 ```
 
 The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `address_count: 1`.
+
+## Dedicated CES + S3 (`scale-ibm-vpc-ces-s3.yaml`)
+
+NSD/quorum on `n1`–`n3` (no protocol). Admin on `n4`. Protocol-only `p1`–`p2` run **CES S3 only** (NooBaa NSFS; no NFS/SMB) with `address_count: 2`. After deploy, the toolkit creates a lab S3 account/bucket via `mms3` (see `docs/ces-protocols.md`).
+
+```bash
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml \
+  --env-name scale-s3-01
+```

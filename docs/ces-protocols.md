@@ -2,6 +2,19 @@
 
 The context lists protocols under `services.ces.protocols`. Supported names are `nfs`, `smb`, and `s3`. `enable` rejects any other name.
 
+### CES S3 (NooBaa)
+
+CES S3 is Scale’s integrated S3 stack (NooBaa NSFS on protocol nodes). Buckets map to directories on the Scale filesystem.
+
+**Deploy procedure (lab):**
+
+1. Use a context with dedicated protocol nodes and **`protocols: [s3]`** only (example: `deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml` — no NFS/SMB).
+2. `ceph-zypper deploy` → toolkit `spectrumscale enable s3` then `spectrumscale deploy` (alternate on a live CES cluster: `mmces service enable S3`).
+3. After CES address pin, `workflows/scale/ces_s3_setup.py` runs `mms3 account create` + `mms3 bucket create` (idempotent). Non-secret metadata is written to `run.yaml` under `s3:`; access keys are fetched at test time via `mms3 account list`.
+4. Clients use `http://<ces-ip>:<port>` (default port 6001) with path-style addressing (boto3).
+
+Live suites live under `tests/s3/` (`sanity`, `integrity`, `auth`/`accounts`, `multiprotocol`, `e2e`). Markers: `s3`, `integrity`, `auth`, `multiprotocol`, `e2e`, `load`.
+
 The HA example enables NFS and SMB and sets `address_count` to the number of protocol nodes. The toolkit receives those addresses as one `config protocols -e` list.
 
 Reserved CES IPs must resolve on Scale nodes before `mmces address add` (part of `spectrumscale deploy`). Deploy installs `/etc/hosts` lines `ces-ip-N` for each pool address on Scale nodes and on protocol client VSIs. Clients use those IPs (or names) for NFS/SMB I/O.
@@ -23,6 +36,7 @@ After `spectrumscale deploy`, the toolkit **pins** each CES pool IP onto `protoc
 - Skips `gpfs` when `scale_clients` is empty
 - For NFS: ensures CES file auth (`mmuserauth` userdefined) and an `mmnfs` export, mounts a CES IP on the **protocol** client (tries each pool address until mount succeeds), runs a small write/read
 - For SMB: placeholder skip until AD/LDAP auth + `mmsmb` export are part of deploy (userdefined is NFS-oriented)
+- For S3: uses deploy-time account/bucket; boto3 against CES endpoints (try each CES IP); optional S3↔POSIX checks on the GPFS client
 - For GPFS: POSIX write/read on the Scale client mount (`filesystem_mount`)
 
-`mmnfs`, `mmces`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares. If `spectrumscale deploy` fails while running `mmces service enable` because of `mmfsEnvLock`, the toolkit recovers by waiting for the lock and retrying `mmces service enable` for missing protocols (3 attempts, 30s apart; see `docs/scale-install.md`). On first NFS sanity run, if missing: `mmuserauth service create --data-access-method file --type userdefined`, then `mmnfs export add`.
+`mmnfs`, `mmces`, `mms3`, and `mmuserauth` library wrappers exist for administration. Deploy enables protocols via `spectrumscale enable` but does not yet create SMB shares. If `spectrumscale deploy` fails while running `mmces service enable` because of `mmfsEnvLock`, the toolkit recovers by waiting for the lock and retrying `mmces service enable` for missing protocols (3 attempts, 30s apart; see `docs/scale-install.md`). On first NFS sanity run, if missing: `mmuserauth service create --data-access-method file --type userdefined`, then `mmnfs export add`.

@@ -23,13 +23,22 @@ Fixtures (`framework/fixtures/env.py`, `protocol_io.py`) load `work/context/<env
 | `ssh_runner` | `ParamikoRunner` |
 | `ensure_nfs_export` | Idempotent file auth (`mmuserauth` userdefined) + `mmnfs export add` when `nfs` is configured |
 | `nfs_mount` | Mount a CES IP on the protocol client (try each pool address); umount on teardown |
+| `s3_client` / `s3_bucket_name` | CES S3 boto3 client (CES IP fallback) + deploy-time bucket |
 | `protocol` | Parametrized `nfs`/`smb`; skips if not in the manifest |
 
 Markers `nfs` / `smb` / `s3` are auto-skipped when that protocol is absent from `run.yaml`. Marker `gpfs` skips when `scale_clients` is empty. NFS sanity writes over the CES export; GPFS sanity writes on the POSIX mount; SMB is skipped until share/auth exist.
+
+CES S3 live suites: `tests/s3/sanity`, `integrity`, `auth`, `accounts`, `multiprotocol`, `e2e`.
 
 ```bash
 ceph-zypper run-tests \
   --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
   --env-name test-scale-003 \
   -m "sanity and nfs"
+
+# After deploy of scale-ibm-vpc-ces-s3.yaml:
+ceph-zypper run-tests \
+  --context deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml \
+  --env-name scale-s3-01 \
+  -m "s3 and (sanity or e2e)"
 ```

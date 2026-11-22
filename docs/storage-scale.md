@@ -33,7 +33,7 @@ Applications do not talk to NSD disks. They use one of these access paths.
 | **POSIX** | Processes on a Scale node | The GPFS kernel module mounts the file system, for example `/ibm/scale_volume`. Reads and writes are normal files. |
 | **NFS** | Linux and UNIX clients that are not Scale nodes | CES exports the file system. The client mounts `ces-address:/ibm/scale_volume`. |
 | **SMB** | Windows and other SMB clients | CES presents a share on the CES address. |
-| **S3** | Applications that use the S3 API | CES S3 serves buckets backed by the file system. |
+| **S3** | Applications that use the S3 API | CES S3 (NooBaa NSFS on protocol nodes) serves buckets backed by the file system; managed with `mms3`. |
 | **HDFS** | Hadoop and Spark jobs | CES HDFS lets those jobs use the Scale file system as their store. |
 | **Kubernetes / OpenShift** | Pods | The Scale CSI driver creates a persistent volume from a fileset or a directory in the file system. |
 | **Remote mount** | Another Scale cluster | The owning cluster authorizes the remote cluster, which then mounts the file system. |

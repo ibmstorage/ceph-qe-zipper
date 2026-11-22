@@ -12,7 +12,7 @@ source .venv/bin/activate
 make install
 ```
 
-That installs the package in editable mode with runtime dependencies only (PyYAML, pytest, paramiko, IBM VPC SDKs) and puts `ceph-zypper` on `PATH`.
+That installs the package in editable mode with runtime dependencies only (PyYAML, pytest, paramiko, boto3, IBM VPC SDKs) and puts `ceph-zypper` on `PATH`.
 
 Then:
 

@@ -43,6 +43,17 @@ CES_ENABLE_RETRY_DELAY = 30.0
 CES_LOCK_WAIT_ATTEMPTS = 6
 CES_LOCK_WAIT_DELAY = 10.0
 
+# CES S3 (NooBaa NSFS) lab defaults after spectrumscale enable s3 / deploy.
+S3_DEFAULT_PORT = 6001
+S3_ACCOUNT_NAME = "zypper-s3"
+S3_BUCKET_NAME = "zypper-test"
+S3_ACCOUNT_UID = 9101
+S3_ACCOUNT_GID = 9101
+# Relative to filesystem.mount (e.g. /ibm/scale_volume/s3).
+S3_BUCKETS_SUBDIR = "s3"
+# Light account-scale suite default (parameterizable in tests).
+S3_ACCOUNT_SCALE_N = 10
+
 
 class NodeRole(enum.StrEnum):
     """Installation-toolkit node roles. Flags are applied in this order."""

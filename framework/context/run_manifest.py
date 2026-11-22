@@ -23,6 +23,7 @@ def write_run_manifest(
     provisioned: ProvisionedCluster,
     protocols: tuple[str, ...],
     filesystem_mount: str,
+    s3: dict[str, Any] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
@@ -76,6 +77,8 @@ def write_run_manifest(
             "image_id": provisioned.cloud.image_id,
         },
     }
+    if s3:
+        payload["s3"] = dict(s3)
     try:
         path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
     except OSError as exc:

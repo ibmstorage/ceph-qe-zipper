@@ -1,0 +1,165 @@
+"""Fixtures for CES S3 (NooBaa) API IO against a live cluster."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from typing import Any
+
+import pytest
+
+from constants.defaults import S3_DEFAULT_PORT
+from helpers.ssh import CommandRunner
+from library.s3.client import (
+    S3ClientConfig,
+    build_s3_client,
+    copy_object,
+    delete_object,
+    delete_objects,
+    get_object_bytes,
+    head_bucket,
+    head_object,
+    list_buckets,
+    list_objects,
+    put_object_bytes,
+    sha256_bytes,
+)
+from library.scale.mms3 import MmS3, parse_mms3_access_secret
+from library.scale.paths import resolve_mm_binary
+
+logger = logging.getLogger(__name__)
+
+
+def s3_endpoint_urls(ces_addresses: tuple[str, ...] | list[str], port: int) -> list[str]:
+    return [f"http://{ip}:{port}" for ip in ces_addresses if ip]
+
+
+def fetch_s3_account_keys(
+    runner: CommandRunner,
+    host: str,
+    account_name: str,
+) -> tuple[str, str]:
+    """Load access/secret for an account via ``mms3 account list`` (not from run.yaml)."""
+    mms3_bin = resolve_mm_binary(runner, host, "mms3")
+    listed = MmS3(runner, host, binary=mms3_bin).account_list(account_name)
+    keys = parse_mms3_access_secret(listed, account_name=account_name)
+    return keys.access_key, keys.secret_key
+
+
+def build_s3_client_with_ces_fallback(
+    *,
+    ces_addresses: tuple[str, ...] | list[str],
+    port: int,
+    access_key: str,
+    secret_key: str,
+) -> tuple[Any, str]:
+    """Try each CES IP until ``list_buckets`` succeeds. Returns (client, endpoint_url)."""
+    errors: list[str] = []
+    for endpoint in s3_endpoint_urls(ces_addresses, port):
+        client = build_s3_client(
+            S3ClientConfig(
+                endpoint_url=endpoint,
+                access_key=access_key,
+                secret_key=secret_key,
+            )
+        )
+        try:
+            list_buckets(client)
+            logger.info("CES S3 endpoint OK: %s", endpoint)
+            return client, endpoint
+        except Exception as exc:  # noqa: BLE001 - probe next CES IP
+            errors.append(f"{endpoint}: {exc}")
+            logger.warning("CES S3 endpoint failed %s: %s", endpoint, exc)
+    raise RuntimeError(
+        "CES S3 unreachable on all endpoints. Last errors: " + " | ".join(errors[-3:])
+    )
+
+
+@pytest.fixture(scope="session")
+def require_s3(configured_protocols: tuple[str, ...]) -> None:
+    if "s3" not in configured_protocols:
+        pytest.skip("s3 not in run manifest protocols")
+
+
+@pytest.fixture(scope="session")
+def s3_manifest(run_manifest: dict[str, Any], require_s3: None) -> dict[str, Any]:
+    raw = run_manifest.get("s3")
+    if not isinstance(raw, dict) or not raw.get("account_name") or not raw.get("bucket_name"):
+        pytest.skip("run manifest missing s3 account/bucket metadata (redeploy with s3 enabled)")
+    return raw
+
+
+@pytest.fixture(scope="session")
+def s3_port(s3_manifest: dict[str, Any]) -> int:
+    try:
+        return int(s3_manifest.get("port") or S3_DEFAULT_PORT)
+    except (TypeError, ValueError):
+        return S3_DEFAULT_PORT
+
+
+@pytest.fixture(scope="session")
+def s3_bucket_name(s3_manifest: dict[str, Any]) -> str:
+    return str(s3_manifest["bucket_name"])
+
+
+@pytest.fixture(scope="session")
+def s3_account_name(s3_manifest: dict[str, Any]) -> str:
+    return str(s3_manifest["account_name"])
+
+
+@pytest.fixture(scope="session")
+def s3_bucket_fs_path(s3_manifest: dict[str, Any]) -> str:
+    path = str(s3_manifest.get("bucket_fs_path") or "").strip()
+    if not path.startswith("/"):
+        pytest.skip("run manifest s3.bucket_fs_path missing")
+    return path
+
+
+@pytest.fixture(scope="session")
+def s3_credentials(
+    require_s3: None,
+    s3_account_name: str,
+    admin_private_ip: str,
+    ssh_runner: CommandRunner,
+) -> tuple[str, str]:
+    return fetch_s3_account_keys(ssh_runner, admin_private_ip, s3_account_name)
+
+
+@pytest.fixture(scope="session")
+def s3_client(
+    require_s3: None,
+    ces_addresses: tuple[str, ...],
+    s3_port: int,
+    s3_credentials: tuple[str, str],
+) -> Any:
+    access_key, secret_key = s3_credentials
+    client, _endpoint = build_s3_client_with_ces_fallback(
+        ces_addresses=ces_addresses,
+        port=s3_port,
+        access_key=access_key,
+        secret_key=secret_key,
+    )
+    return client
+
+
+@pytest.fixture
+def s3_object_key() -> str:
+    return f"zypper/{uuid.uuid4().hex}"
+
+
+# Re-export helpers for tests (thin wrappers stay in library).
+__all__ = [
+    "build_s3_client_with_ces_fallback",
+    "copy_object",
+    "delete_object",
+    "delete_objects",
+    "fetch_s3_account_keys",
+    "get_object_bytes",
+    "head_bucket",
+    "head_object",
+    "list_buckets",
+    "list_objects",
+    "put_object_bytes",
+    "s3_endpoint_urls",
+    "sha256_bytes",
+]

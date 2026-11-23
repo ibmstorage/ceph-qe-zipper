@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from constants.defaults import S3_DEFAULT_PORT
+from constants.defaults import S3_DEFAULT_PORT, S3_DEFAULT_SSL_PORT
 from helpers.ssh import CommandRunner
 from library.s3.client import (
     S3ClientConfig,
@@ -30,8 +30,15 @@ from library.scale.paths import resolve_mm_binary
 logger = logging.getLogger(__name__)
 
 
-def s3_endpoint_urls(ces_addresses: tuple[str, ...] | list[str], port: int) -> list[str]:
-    return [f"http://{ip}:{port}" for ip in ces_addresses if ip]
+def s3_endpoint_urls(
+    ces_addresses: tuple[str, ...] | list[str],
+    port: int,
+    *,
+    scheme: str = "http",
+) -> list[str]:
+    """Build CES S3 endpoint URLs. Scheme is http (ALLOW_HTTP) or https (default Scale)."""
+    proto = "https" if str(scheme).lower().startswith("https") else "http"
+    return [f"{proto}://{ip}:{port}" for ip in ces_addresses if ip]
 
 
 def fetch_s3_account_keys(
@@ -52,15 +59,19 @@ def build_s3_client_with_ces_fallback(
     port: int,
     access_key: str,
     secret_key: str,
+    scheme: str = "http",
 ) -> tuple[Any, str]:
     """Try each CES IP until ``list_buckets`` succeeds. Returns (client, endpoint_url)."""
     errors: list[str] = []
-    for endpoint in s3_endpoint_urls(ces_addresses, port):
+    # HTTPS lab endpoints usually use Scale/NooBaa self-signed certs.
+    verify_ssl = not str(scheme).lower().startswith("https")
+    for endpoint in s3_endpoint_urls(ces_addresses, port, scheme=scheme):
         client = build_s3_client(
             S3ClientConfig(
                 endpoint_url=endpoint,
                 access_key=access_key,
                 secret_key=secret_key,
+                verify_ssl=verify_ssl,
             )
         )
         try:
@@ -90,11 +101,29 @@ def s3_manifest(run_manifest: dict[str, Any], require_s3: None) -> dict[str, Any
 
 
 @pytest.fixture(scope="session")
-def s3_port(s3_manifest: dict[str, Any]) -> int:
+def s3_scheme(s3_manifest: dict[str, Any]) -> str:
+    """http when ALLOW_HTTP=true; https otherwise (Scale default)."""
+    if "scheme" in s3_manifest:
+        return "https" if str(s3_manifest["scheme"]).lower().startswith("https") else "http"
+    allow = s3_manifest.get("allow_http")
+    if allow is False or str(allow).lower() in {"false", "0", "no"}:
+        return "https"
+    if allow is True or str(allow).lower() in {"true", "1", "yes"}:
+        return "http"
+    # Legacy manifests without allow_http assumed HTTP lab clients.
+    return "http"
+
+
+@pytest.fixture(scope="session")
+def s3_port(s3_manifest: dict[str, Any], s3_scheme: str) -> int:
     try:
+        if s3_scheme == "https":
+            return int(
+                s3_manifest.get("ssl_port") or s3_manifest.get("port") or S3_DEFAULT_SSL_PORT
+            )
         return int(s3_manifest.get("port") or S3_DEFAULT_PORT)
     except (TypeError, ValueError):
-        return S3_DEFAULT_PORT
+        return S3_DEFAULT_SSL_PORT if s3_scheme == "https" else S3_DEFAULT_PORT
 
 
 @pytest.fixture(scope="session")
@@ -130,6 +159,7 @@ def s3_client(
     require_s3: None,
     ces_addresses: tuple[str, ...],
     s3_port: int,
+    s3_scheme: str,
     s3_credentials: tuple[str, str],
 ) -> Any:
     access_key, secret_key = s3_credentials
@@ -138,6 +168,7 @@ def s3_client(
         port=s3_port,
         access_key=access_key,
         secret_key=secret_key,
+        scheme=s3_scheme,
     )
     return client
 

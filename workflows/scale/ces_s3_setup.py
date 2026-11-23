@@ -14,6 +14,7 @@ from constants.defaults import (
     S3_BUCKET_NAME,
     S3_BUCKETS_SUBDIR,
     S3_DEFAULT_PORT,
+    S3_DEFAULT_SSL_PORT,
 )
 from framework.context.models import ClusterSpec
 from helpers.ssh import CommandRunner
@@ -22,7 +23,24 @@ from library.scale.paths import resolve_mm_binary
 
 logger = logging.getLogger(__name__)
 
-_PORT = re.compile(r"(?i)port\s*[:=]\s*(?P<port>\d+)")
+_CFG_LINE = re.compile(
+    r"^\s*(?P<key>[A-Za-z0-9_]+)\s*:\s*(?P<value>\S.*?)\s*$",
+)
+
+
+@dataclass(frozen=True)
+class CesS3Config:
+    allow_http: bool
+    endpoint_port: int
+    endpoint_ssl_port: int
+
+    @property
+    def scheme(self) -> str:
+        return "http" if self.allow_http else "https"
+
+    @property
+    def client_port(self) -> int:
+        return self.endpoint_port if self.allow_http else self.endpoint_ssl_port
 
 
 @dataclass(frozen=True)
@@ -32,6 +50,9 @@ class CesS3SetupResult:
     buckets_path: str
     bucket_fs_path: str
     port: int
+    ssl_port: int
+    allow_http: bool
+    scheme: str
     uid: int
     gid: int
 
@@ -40,12 +61,38 @@ class CesS3SetupResult:
         return asdict(self)
 
 
-def parse_s3_port(config_list_output: str, *, default: int = S3_DEFAULT_PORT) -> int:
+def parse_s3_config(
+    config_list_output: str,
+    *,
+    default_port: int = S3_DEFAULT_PORT,
+    default_ssl_port: int = S3_DEFAULT_SSL_PORT,
+) -> CesS3Config:
+    """Parse ``mms3 config list`` for ALLOW_HTTP and endpoint ports."""
+    values: dict[str, str] = {}
     for line in (config_list_output or "").splitlines():
-        match = _PORT.search(line)
+        match = _CFG_LINE.match(line.strip())
         if match:
-            return int(match.group("port"))
-    return default
+            values[match.group("key").upper()] = match.group("value").strip()
+    allow_raw = values.get("ALLOW_HTTP", "false").lower()
+    allow_http = allow_raw in {"true", "1", "yes"}
+    try:
+        endpoint_port = int(values.get("ENDPOINT_PORT") or default_port)
+    except ValueError:
+        endpoint_port = default_port
+    try:
+        endpoint_ssl_port = int(values.get("ENDPOINT_SSL_PORT") or default_ssl_port)
+    except ValueError:
+        endpoint_ssl_port = default_ssl_port
+    return CesS3Config(
+        allow_http=allow_http,
+        endpoint_port=endpoint_port,
+        endpoint_ssl_port=endpoint_ssl_port,
+    )
+
+
+def parse_s3_port(config_list_output: str, *, default: int = S3_DEFAULT_PORT) -> int:
+    """Return the client port (HTTP or SSL) from ``mms3 config list``."""
+    return parse_s3_config(config_list_output, default_port=default).client_port
 
 
 def account_exists(list_output: str, account_name: str) -> bool:
@@ -62,6 +109,49 @@ def bucket_exists(list_output: str, bucket_name: str) -> bool:
     return False
 
 
+def ensure_s3_fs_paths(
+    runner: CommandRunner,
+    host: str,
+    buckets_path: str,
+    bucket_fs_path: str,
+    *,
+    uid: int,
+    gid: int,
+) -> None:
+    """Create bucket dirs and chown to the S3 account uid/gid (NSFS write auth)."""
+    runner.run(host, ["mkdir", "-p", buckets_path, bucket_fs_path])
+    runner.run(host, ["chown", "-R", f"{uid}:{gid}", buckets_path])
+    runner.run(host, ["chmod", "2770", buckets_path, bucket_fs_path])
+    logger.info(
+        "CES S3 FS paths ready: %s and %s owned by %s:%s",
+        buckets_path,
+        bucket_fs_path,
+        uid,
+        gid,
+    )
+
+
+def ensure_s3_allow_http(s3: MmS3) -> CesS3Config:
+    """
+    Lab clients use plain HTTP. Scale defaults to ALLOW_HTTP=false (HTTPS only).
+
+    Enable HTTP when needed so boto3 ``http://<ces-ip>:6001`` works.
+    """
+    cfg = parse_s3_config(s3.config_list())
+    if cfg.allow_http:
+        logger.info(
+            "CES S3 ALLOW_HTTP already true (HTTP port %s)",
+            cfg.endpoint_port,
+        )
+        return cfg
+    logger.info(
+        "CES S3 ALLOW_HTTP is false (HTTPS %s only); enabling ALLOW_HTTP=true for lab tests",
+        cfg.endpoint_ssl_port,
+    )
+    s3.config_change("ALLOW_HTTP=true")
+    return parse_s3_config(s3.config_list())
+
+
 def setup_ces_s3(
     spec: ClusterSpec,
     runner: CommandRunner,
@@ -76,6 +166,7 @@ def setup_ces_s3(
     Ensure S3 account + bucket exist for lab IO.
 
     Creates ``{filesystem.mount}/{S3_BUCKETS_SUBDIR}`` and a bucket directory under it.
+    Enables ``ALLOW_HTTP=true`` so lab HTTP clients match Scale's NooBaa defaults.
     Idempotent when account/bucket already listed by ``mms3``.
     """
     if "s3" not in spec.ces.protocols:
@@ -85,12 +176,14 @@ def setup_ces_s3(
     buckets_path = f"{mount}/{S3_BUCKETS_SUBDIR}"
     bucket_fs_path = f"{buckets_path}/{bucket_name}"
 
-    runner.run(host, ["mkdir", "-p", buckets_path, bucket_fs_path])
+    # NSFS authorizes PutObject with the account uid/gid against the bucket dir.
+    # Root-owned mkdir → AccessDenied on write; chown before account/bucket use.
+    ensure_s3_fs_paths(runner, host, buckets_path, bucket_fs_path, uid=uid, gid=gid)
 
     mms3_bin = resolve_mm_binary(runner, host, "mms3")
     s3 = MmS3(runner, host, binary=mms3_bin)
 
-    port = parse_s3_port(s3.config_list())
+    cfg = ensure_s3_allow_http(s3)
 
     listed = s3.account_list()
     if account_exists(listed, account_name):
@@ -127,22 +220,28 @@ def setup_ces_s3(
             account_name=account_name,
             filesystem_path=bucket_fs_path,
         )
+    # Bucket create may adjust the path; keep ownership for PutObject.
+    ensure_s3_fs_paths(runner, host, buckets_path, bucket_fs_path, uid=uid, gid=gid)
 
     result = CesS3SetupResult(
         account_name=account_name,
         bucket_name=bucket_name,
         buckets_path=buckets_path,
         bucket_fs_path=bucket_fs_path,
-        port=port,
+        port=cfg.client_port,
+        ssl_port=cfg.endpoint_ssl_port,
+        allow_http=cfg.allow_http,
+        scheme=cfg.scheme,
         uid=uid,
         gid=gid,
     )
     spec.resolved["s3"] = result.to_manifest()
     logger.info(
-        "CES S3 ready: account=%s bucket=%s port=%s path=%s",
+        "CES S3 ready: account=%s bucket=%s %s://<ces-ip>:%s path=%s",
         account_name,
         bucket_name,
-        port,
+        result.scheme,
+        result.port,
         bucket_fs_path,
     )
     return result

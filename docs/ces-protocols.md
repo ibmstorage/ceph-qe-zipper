@@ -10,10 +10,10 @@ CES S3 is Scale’s integrated S3 stack (NooBaa NSFS on protocol nodes). Buckets
 
 1. Use a context with dedicated protocol nodes and **`protocols: [s3]`** only (example: `deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml` — no NFS/SMB).
 2. `ceph-zypper deploy` → toolkit `spectrumscale enable s3` then `spectrumscale deploy` (alternate on a live CES cluster: `mmces service enable S3`).
-3. After CES address pin, `workflows/scale/ces_s3_setup.py` runs `mms3 account create` + `mms3 bucket create` (idempotent). Non-secret metadata is written to `run.yaml` under `s3:`; access keys are fetched at test time via `mms3 account list`.
-4. Clients use `http://<ces-ip>:<port>` (default port 6001) with path-style addressing (boto3).
+3. After CES address pin, `workflows/scale/ces_s3_setup.py` sets `mms3 config change ALLOW_HTTP=true` (Scale defaults to HTTPS-only), creates `{mount}/s3` + bucket dirs **owned by the account uid/gid** (NSFS authorizes PutObject via POSIX), then `mms3 account create` + `mms3 bucket create` (idempotent). Non-secret metadata is written to `run.yaml` under `s3:` (`scheme`/`port`/`ssl_port`/`allow_http`); access keys are fetched at test time via `mms3 account list`.
+4. Clients use path-style boto3 against CES IPs. Default suite traffic uses HTTP `:6001` when `ALLOW_HTTP=true`. Transport tests also cover HTTPS `:6443` (self-signed; verify disabled). Root-owned bucket dirs cause `PutObject` → `AccessDenied` while `ListBuckets`/`HeadBucket` still succeed — fix with `chown -R <uid>:<gid> {mount}/s3` on the admin node (or re-run setup).
 
-Live suites live under `tests/s3/` (`sanity`, `integrity`, `auth`/`accounts`, `multiprotocol`, `e2e`). Markers: `s3`, `integrity`, `auth`, `multiprotocol`, `e2e`, `load`.
+Live suites live under `tests/s3/` (`sanity`, `integrity`, `auth`/`accounts`, `security` transport, `multiprotocol`, `e2e`). Markers: `s3`, `integrity`, `auth`, `security`, `multiprotocol`, `e2e`, `load`. Pytest names describe behavior; Scale/plan case IDs are mapped in [s3-test-coverage.md](s3-test-coverage.md).
 
 The HA example enables NFS and SMB and sets `address_count` to the number of protocol nodes. The toolkit receives those addresses as one `config protocols -e` list.
 

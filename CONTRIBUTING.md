@@ -40,5 +40,6 @@ Treat docs as part of the definition of done:
 | Inventory / teardown | `docs/inventory-and-teardown.md`, `MODULES.md` |
 | Layers / new packages | `MODULES.md`, package `README.md` |
 | CES / protocols | `docs/ces-protocols.md` |
+| CES S3 live tests | `docs/s3-test-coverage.md`, `tests/README.md` |
 
 The Cursor rule [`.cursor/rules/docs-readme-sync.mdc`](.cursor/rules/docs-readme-sync.mdc) enforces the same mapping for agent edits. Reviewers should reject PRs that change public behavior without the matching doc updates.

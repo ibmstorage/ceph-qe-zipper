@@ -44,7 +44,9 @@ CES_LOCK_WAIT_ATTEMPTS = 6
 CES_LOCK_WAIT_DELAY = 10.0
 
 # CES S3 (NooBaa NSFS) lab defaults after spectrumscale enable s3 / deploy.
+# Scale defaults ALLOW_HTTP=false (HTTPS on 6443). Lab enables HTTP on 6001 for tests.
 S3_DEFAULT_PORT = 6001
+S3_DEFAULT_SSL_PORT = 6443
 S3_ACCOUNT_NAME = "zypper-s3"
 S3_BUCKET_NAME = "zypper-test"
 S3_ACCOUNT_UID = 9101

@@ -11,7 +11,7 @@
 | `scale/toolkit.py` | Documented `spectrumscale` / `mm*` sequence; after deploy pins CES IPs then applies FS replicas via `mmchfs` / `mmrestripefs` |
 | `scale/ces_enable_recover.py` | On CES `mmfsEnvLock` during deploy: classify error, wait locks, retry `mmces service enable` (3× / 30s) |
 | `scale/ces_address_pin.py` | After deploy: `mmces address move` each pool IP onto `protocol_nodes[i]` + `address policy node-affinity` (VPC static bind) |
-| `scale/ces_s3_setup.py` | When `s3` enabled: idempotent `mms3` account + bucket; stores non-secret `s3` metadata on `spec.resolved` |
+| `scale/ces_s3_setup.py` | When `s3` enabled: `ALLOW_HTTP=true`, chown bucket dirs to account uid/gid, idempotent `mms3` account + bucket; non-secret `s3` metadata on `spec.resolved` |
 | `scale/gpfs_client.py` | Join `access: gpfs` VSIs after toolkit; `mmount` for POSIX tests |
 
 `execute_toolkit` refuses to run until the admin private IP, every hostname, every NSD device, and the CES address list are set. Those values come from provision, not from inventing them here.

@@ -8,6 +8,7 @@
 | [scale-install.md](scale-install.md) | Toolkit verb order |
 | [inventory-and-teardown.md](inventory-and-teardown.md) | Tags and teardown levels |
 | [ces-protocols.md](ces-protocols.md) | NFS, SMB, and S3 |
+| [s3-test-coverage.md](s3-test-coverage.md) | CES S3 plan IDs ↔ pytest names (coverage map) |
 
 ## Keeping docs current
 

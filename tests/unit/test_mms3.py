@@ -24,6 +24,7 @@ def test_mms3_account_and_bucket_argv() -> None:
     runner = RecordingRunner()
     s3 = MmS3(runner, "h", binary="/usr/lpp/mmfs/bin/mms3")
     s3.config_list()
+    s3.config_change("ALLOW_HTTP=true")
     s3.account_create(
         "zypper-s3",
         uid=9101,
@@ -41,6 +42,12 @@ def test_mms3_account_and_bucket_argv() -> None:
     s3.account_delete("zypper-s3")
     assert runner.calls[0][1] == ["/usr/lpp/mmfs/bin/mms3", "config", "list"]
     assert runner.calls[1][1] == [
+        "/usr/lpp/mmfs/bin/mms3",
+        "config",
+        "change",
+        "ALLOW_HTTP=true",
+    ]
+    assert runner.calls[2][1] == [
         "/usr/lpp/mmfs/bin/mms3",
         "account",
         "create",

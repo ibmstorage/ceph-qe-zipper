@@ -14,6 +14,8 @@ class S3ClientConfig:
     secret_key: str
     region_name: str = "us-east-1"
     addressing_style: str = "path"
+    # Lab CES often uses self-signed TLS when ALLOW_HTTP=false.
+    verify_ssl: bool = True
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -33,6 +35,7 @@ def build_s3_client(cfg: S3ClientConfig) -> Any:
         aws_access_key_id=cfg.access_key,
         aws_secret_access_key=cfg.secret_key,
         region_name=cfg.region_name,
+        verify=cfg.verify_ssl,
         config=Config(s3={"addressing_style": cfg.addressing_style}),
     )
 

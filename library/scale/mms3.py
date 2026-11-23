@@ -76,6 +76,17 @@ class MmS3:
             self._binary,
         )
 
+    def config_change(self, *settings: str) -> str:
+        """Change S3 config (e.g. ``ALLOW_HTTP=true``). Restarts S3 on CES nodes."""
+        if not settings or any("=" not in item for item in settings):
+            raise UnsupportedScaleCommand("mms3 config change requires Option=Value settings")
+        return _invoke(
+            self._runner,
+            self._host,
+            [self._binary, "config", "change", *settings],
+            self._binary,
+        )
+
     def account_list(self, account_name: str = "") -> str:
         argv = [self._binary, "account", "list"]
         if account_name:

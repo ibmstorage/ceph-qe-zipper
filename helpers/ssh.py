@@ -118,8 +118,10 @@ class RecordingRunner:
             if len(argv) >= 3 and argv[0].endswith("/mmces") and argv[1:3] == ["address", "policy"]:
                 return f"mmces address policy {argv[3] if len(argv) > 3 else ''}\n"
             # CES S3 (mms3) stubs for toolkit unit tests.
-            if len(argv) >= 2 and argv[0].endswith("/mms3") and argv[1] == "config":
-                return "port: 6001\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["config", "list"]:
+                return "ALLOW_HTTP : true\n" "ENDPOINT_PORT : 6001\n" "ENDPOINT_SSL_PORT : 6443\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["config", "change"]:
+                return "S3 Configuration successfully changed.\n"
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "list"]:
                 return "Name\nzypper-s3\n"
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "create"]:

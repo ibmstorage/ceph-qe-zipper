@@ -28,7 +28,9 @@ Fixtures (`framework/fixtures/env.py`, `protocol_io.py`) load `work/context/<env
 
 Markers `nfs` / `smb` / `s3` are auto-skipped when that protocol is absent from `run.yaml`. Marker `gpfs` skips when `scale_clients` is empty. NFS sanity writes over the CES export; GPFS sanity writes on the POSIX mount; SMB is skipped until share/auth exist.
 
-CES S3 live suites: `tests/s3/sanity`, `integrity`, `auth`, `accounts`, `multiprotocol`, `e2e`.
+CES S3 live suites: `tests/s3/sanity`, `integrity`, `auth`, `accounts`, `security` (HTTP+HTTPS), `multiprotocol`, `e2e`. Requires `boto3` (from `make install` / `pyproject.toml`). Function names describe behavior; plan ID ↔ test mapping: [docs/s3-test-coverage.md](../docs/s3-test-coverage.md).
+
+Idempotency: object keys come from the per-test `s3_object_key` UUID fixture; tests delete objects in `finally`. Account/bucket under test are deploy-time names from `run.yaml` (`s3_account_name` / `s3_bucket_name`), not literals in the suites. Ephemeral accounts created by the accounts suite use a UUID run id and are deleted in `finally`.
 
 ```bash
 ceph-zypper run-tests \

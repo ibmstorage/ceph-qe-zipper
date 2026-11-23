@@ -17,3 +17,6 @@ def test_s3_endpoint_urls() -> None:
         "http://10.0.0.1:6001",
         "http://10.0.0.2:6001",
     ]
+    assert s3_endpoint_urls(("10.0.0.1",), 6443, scheme="https") == [
+        "https://10.0.0.1:6443",
+    ]

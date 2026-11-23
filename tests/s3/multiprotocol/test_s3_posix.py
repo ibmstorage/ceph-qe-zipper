@@ -17,7 +17,7 @@ pytestmark = [
 ]
 
 
-def test_s3_401_s3_to_posix(
+def test_s3_to_posix(
     s3_client,
     s3_bucket_name: str,
     s3_bucket_fs_path: str,
@@ -53,7 +53,7 @@ def test_s3_401_s3_to_posix(
         delete_object(s3_client, s3_bucket_name, s3_object_key)
 
 
-def test_s3_411_posix_to_s3(
+def test_posix_to_s3(
     s3_client,
     s3_bucket_name: str,
     s3_bucket_fs_path: str,

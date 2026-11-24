@@ -11,7 +11,7 @@ import pytest
 
 from framework.fixtures.s3_io import delete_object, get_object_bytes, put_object_bytes
 from library.s3.client import get_bucket_versioning, list_object_versions, put_bucket_versioning
-from tests.s3._support import skip_if_unsupported
+from tests.s3._support import skip_if_unsupported, step
 
 pytest.importorskip("botocore")
 from botocore.exceptions import ClientError  # noqa: E402
@@ -37,20 +37,24 @@ def test_enable_versioning_and_list_versions(
     Validates: Status Enabled; current GET == v2; ListObjectVersions has >= 2 entries.
     Acceptance: Asserts pass or skip if AccessDenied/unsupported; best-effort suspend/cleanup.
     """
+    step("Enable bucket versioning")
     try:
         put_bucket_versioning(s3_client, s3_bucket_name, "Enabled")
     except ClientError as exc:
         skip_if_unsupported(exc, feature="PutBucketVersioning")
     try:
+        step("Confirm status Enabled and put v1 then v2")
         status = get_bucket_versioning(s3_client, s3_bucket_name)
         assert str(status.get("Status") or "").lower() == "enabled"
         put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"v1")
         put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"v2")
+        step("Confirm current GET is v2 and at least two versions exist")
         assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == b"v2"
         versions = list_object_versions(s3_client, s3_bucket_name, prefix=s3_object_key)
         version_list = versions.get("Versions") or []
         assert len(version_list) >= 2
     finally:
+        step("Cleanup: delete object and suspend versioning")
         try:
             # Best-effort cleanup of current version; older versions may remain.
             delete_object(s3_client, s3_bucket_name, s3_object_key)
@@ -73,10 +77,13 @@ def test_suspend_versioning(
     Validates: GetBucketVersioning Status == Suspended.
     Acceptance: Status assert or skip if enable unsupported.
     """
+    step("Enable bucket versioning")
     try:
         put_bucket_versioning(s3_client, s3_bucket_name, "Enabled")
     except ClientError as exc:
         skip_if_unsupported(exc, feature="PutBucketVersioning")
+    step("Suspend bucket versioning")
     put_bucket_versioning(s3_client, s3_bucket_name, "Suspended")
+    step("Confirm versioning status is Suspended")
     status = get_bucket_versioning(s3_client, s3_bucket_name)
     assert str(status.get("Status") or "").lower() == "suspended"

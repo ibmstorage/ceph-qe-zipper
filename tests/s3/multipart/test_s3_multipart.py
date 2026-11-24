@@ -22,7 +22,7 @@ from library.s3.client import (
     upload_part,
     upload_part_copy,
 )
-from tests.s3._support import completed_parts, multipart_parts_from_body, skip_if_unsupported
+from tests.s3._support import completed_parts, multipart_parts_from_body, skip_if_unsupported, step
 
 pytest.importorskip("botocore")
 from botocore.exceptions import ClientError  # noqa: E402
@@ -54,6 +54,7 @@ def test_multipart_initiate_upload_parts_list_complete_integrity(
     body = os.urandom(2 * _PART_SIZE + 1024)
     digest = sha256_bytes(body)
     chunks = multipart_parts_from_body(body, part_size=_PART_SIZE)
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
@@ -61,6 +62,7 @@ def test_multipart_initiate_upload_parts_list_complete_integrity(
 
     etags: list[tuple[int, str]] = []
     try:
+        step("Upload parts out of order, list, and complete")
         # Upload out of order: part 2 then part 1 then part 3 (S3-204 reorder).
         order = list(range(1, len(chunks) + 1))
         order = order[1:] + order[:1]
@@ -85,8 +87,10 @@ def test_multipart_initiate_upload_parts_list_complete_integrity(
             parts=completed_parts(sorted(etags)),
         )
         upload_id = ""
+        step("Confirm SHA-256 of completed object")
         assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, s3_object_key)) == digest
     finally:
+        step("Cleanup: abort incomplete upload and delete object")
         if upload_id:
             try:
                 abort_multipart_upload(
@@ -112,11 +116,13 @@ def test_multipart_abort_and_list_incomplete(
     Validates: UploadId in ListMultipartUploads before abort; absent after.
     Acceptance: Abort succeeds; no leftover incomplete upload for that id.
     """
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
         skip_if_unsupported(exc, feature="CreateMultipartUpload")
     try:
+        step("Upload one part and confirm the upload id is listed")
         upload_part(
             s3_client,
             s3_bucket_name,
@@ -128,11 +134,14 @@ def test_multipart_abort_and_list_incomplete(
         pending = list_multipart_uploads(s3_client, s3_bucket_name, prefix=s3_object_key)
         assert any(str(item.get("UploadId")) == upload_id for item in pending)
         aborted_id = upload_id
+        step("Abort multipart upload")
         abort_multipart_upload(s3_client, s3_bucket_name, s3_object_key, upload_id=upload_id)
         upload_id = ""
+        step("Confirm upload id is absent after abort")
         pending_after = list_multipart_uploads(s3_client, s3_bucket_name, prefix=s3_object_key)
         assert all(str(item.get("UploadId")) != aborted_id for item in pending_after)
     finally:
+        step("Cleanup: abort leftover upload")
         if upload_id:
             try:
                 abort_multipart_upload(
@@ -159,11 +168,13 @@ def test_multipart_retry_same_part_number(
     tail = os.urandom(1024)
     body = second + tail
     digest = sha256_bytes(body)
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
         skip_if_unsupported(exc, feature="CreateMultipartUpload")
     try:
+        step("Re-upload part 1 and complete with last body")
         upload_part(
             s3_client,
             s3_bucket_name,
@@ -196,9 +207,11 @@ def test_multipart_retry_same_part_number(
             parts=completed_parts([(1, etag1), (2, etag2)]),
         )
         upload_id = ""
+        step("Confirm GET body and SHA-256 match last upload")
         assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == body
         assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, s3_object_key)) == digest
     finally:
+        step("Cleanup: abort incomplete upload and delete object")
         if upload_id:
             try:
                 abort_multipart_upload(
@@ -224,11 +237,13 @@ def test_multipart_invalid_part_number_rejected(
     Validates: UploadPart(part_number=0) raises ClientError.
     Acceptance: Error raised; MPU aborted in finally.
     """
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
         skip_if_unsupported(exc, feature="CreateMultipartUpload")
     try:
+        step("Expect UploadPart with part number 0 to fail")
         with pytest.raises(ClientError):
             upload_part(
                 s3_client,
@@ -239,6 +254,7 @@ def test_multipart_invalid_part_number_rejected(
                 body=os.urandom(1024),
             )
     finally:
+        step("Cleanup: abort multipart upload")
         try:
             abort_multipart_upload(s3_client, s3_bucket_name, s3_object_key, upload_id=upload_id)
         except ClientError:
@@ -257,11 +273,13 @@ def test_multipart_complete_with_missing_part_fails(
     Validates: Complete with fabricated part 2 raises ClientError.
     Acceptance: Failure; MPU aborted in finally.
     """
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
         skip_if_unsupported(exc, feature="CreateMultipartUpload")
     try:
+        step("Upload part 1")
         etag = upload_part(
             s3_client,
             s3_bucket_name,
@@ -270,6 +288,7 @@ def test_multipart_complete_with_missing_part_fails(
             part_number=1,
             body=os.urandom(_PART_SIZE),
         )
+        step("Expect complete with missing part 2 to fail")
         with pytest.raises(ClientError):
             complete_multipart_upload(
                 s3_client,
@@ -279,6 +298,7 @@ def test_multipart_complete_with_missing_part_fails(
                 parts=completed_parts([(1, etag), (2, '"missing"')]),
             )
     finally:
+        step("Cleanup: abort multipart upload")
         try:
             abort_multipart_upload(s3_client, s3_bucket_name, s3_object_key, upload_id=upload_id)
         except ClientError:
@@ -300,12 +320,14 @@ def test_multipart_concurrent_parts(
     body = os.urandom(3 * _PART_SIZE)
     digest = sha256_bytes(body)
     chunks = multipart_parts_from_body(body, part_size=_PART_SIZE)
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
         skip_if_unsupported(exc, feature="CreateMultipartUpload")
     etags: list[tuple[int, str]] = []
     try:
+        step("Upload parts concurrently and complete")
 
         def _one(part_number: int) -> tuple[int, str]:
             etag = upload_part(
@@ -330,8 +352,10 @@ def test_multipart_concurrent_parts(
             parts=completed_parts(sorted(etags)),
         )
         upload_id = ""
+        step("Confirm SHA-256 of completed object")
         assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, s3_object_key)) == digest
     finally:
+        step("Cleanup: abort incomplete upload and delete object")
         if upload_id:
             try:
                 abort_multipart_upload(
@@ -359,13 +383,17 @@ def test_multipart_part_copy_from_existing_object(
     """
     source_key = f"{s3_object_key}-src"
     source_body = os.urandom(_PART_SIZE)
+    step("Put source object for part copy")
     put_object_bytes(s3_client, s3_bucket_name, source_key, source_body)
+    step("Initiate multipart upload")
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
+        step("Cleanup: delete source object")
         delete_object(s3_client, s3_bucket_name, source_key)
         skip_if_unsupported(exc, feature="CreateMultipartUpload")
     try:
+        step("Copy part from source object")
         try:
             etag = upload_part_copy(
                 s3_client,
@@ -377,6 +405,7 @@ def test_multipart_part_copy_from_existing_object(
             )
         except ClientError as exc:
             skip_if_unsupported(exc, feature="UploadPartCopy")
+        step("Complete upload and confirm GET matches source")
         complete_multipart_upload(
             s3_client,
             s3_bucket_name,
@@ -387,6 +416,7 @@ def test_multipart_part_copy_from_existing_object(
         upload_id = ""
         assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == source_body
     finally:
+        step("Cleanup: abort upload and delete source and dest")
         if upload_id:
             try:
                 abort_multipart_upload(

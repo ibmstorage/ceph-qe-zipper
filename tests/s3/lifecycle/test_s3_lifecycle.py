@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from library.s3.client import delete_bucket_lifecycle, get_bucket_lifecycle, put_bucket_lifecycle
-from tests.s3._support import skip_if_unsupported
+from tests.s3._support import skip_if_unsupported, step
 
 pytest.importorskip("botocore")
 from botocore.exceptions import ClientError  # noqa: E402
@@ -39,14 +39,17 @@ def test_lifecycle_put_get_delete(s3_client, s3_bucket_name: str) -> None:
             "Expiration": {"Days": 1},
         }
     ]
+    step("Put lifecycle expiration rule")
     try:
         put_bucket_lifecycle(s3_client, s3_bucket_name, rules)
     except ClientError as exc:
         skip_if_unsupported(exc, feature="PutBucketLifecycleConfiguration")
     try:
+        step("Confirm lifecycle GET returns rule id")
         got = get_bucket_lifecycle(s3_client, s3_bucket_name)
         assert any(str(rule.get("ID")) == "zypper-expire-prefix" for rule in got)
     finally:
+        step("Cleanup: delete bucket lifecycle")
         try:
             delete_bucket_lifecycle(s3_client, s3_bucket_name)
         except ClientError as exc:

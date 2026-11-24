@@ -8,8 +8,15 @@ from __future__ import annotations
 
 import pytest
 
-from framework.fixtures.s3_io import list_buckets, put_object_bytes, s3_endpoint_urls
+from framework.fixtures.s3_io import (
+    delete_object,
+    get_object_bytes,
+    list_buckets,
+    put_object_bytes,
+    s3_endpoint_urls,
+)
 from library.s3.client import S3ClientConfig, build_s3_client
+from tests.s3._support import step
 
 pytest.importorskip("botocore")
 from botocore.exceptions import ClientError  # noqa: E402
@@ -38,6 +45,7 @@ def test_invalid_secret_key(
     """
     access, _secret = s3_credentials
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
+    step("Build client with invalid secret key")
     bad = build_s3_client(
         S3ClientConfig(
             endpoint_url=endpoint,
@@ -46,6 +54,7 @@ def test_invalid_secret_key(
             verify_ssl=not s3_scheme.startswith("https"),
         )
     )
+    step("Expect ListBuckets with invalid secret to fail")
     with pytest.raises(ClientError):
         list_buckets(bad)
 
@@ -63,6 +72,7 @@ def test_missing_credentials(
     Acceptance: No successful anonymous list.
     """
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
+    step("Build client with empty credentials")
     anon = build_s3_client(
         S3ClientConfig(
             endpoint_url=endpoint,
@@ -71,6 +81,7 @@ def test_missing_credentials(
             verify_ssl=not s3_scheme.startswith("https"),
         )
     )
+    step("Expect ListBuckets with empty credentials to fail")
     with pytest.raises(ClientError):
         list_buckets(anon)
 
@@ -91,6 +102,7 @@ def test_tampered_signature_rejected(
     access, secret = s3_credentials
     flipped = secret[:-1] + ("A" if secret[-1] != "A" else "B")
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
+    step("Build client with tampered secret")
     bad = build_s3_client(
         S3ClientConfig(
             endpoint_url=endpoint,
@@ -99,6 +111,7 @@ def test_tampered_signature_rejected(
             verify_ssl=not s3_scheme.startswith("https"),
         )
     )
+    step("Expect ListBuckets with bad signature to fail")
     with pytest.raises(ClientError):
         list_buckets(bad)
 
@@ -120,6 +133,7 @@ def test_foreign_account_denied_on_primary_bucket(
     """
     _access, secret = s3_credentials
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
+    step("Build client with foreign access key")
     foreign = build_s3_client(
         S3ClientConfig(
             endpoint_url=endpoint,
@@ -128,6 +142,7 @@ def test_foreign_account_denied_on_primary_bucket(
             verify_ssl=not s3_scheme.startswith("https"),
         )
     )
+    step("Expect PutObject on primary bucket to fail")
     with pytest.raises(ClientError):
         put_object_bytes(foreign, s3_bucket_name, s3_object_key, b"nope")
 
@@ -141,13 +156,15 @@ def test_authorized_write_still_works(
 
     Objective: Owner credentials remain usable (pairs with S3-TC-041…045).
     Prerequisites: Common live S3; deploy client fixture.
-    Validates: PutObject succeeds.
-    Acceptance: No ClientError; object deleted in finally.
+    Validates: GET body equals the bytes that were put.
+    Acceptance: Round-trip matches; object deleted in finally.
     """
-    from framework.fixtures.s3_io import delete_object
-
-    put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"ok-write")
+    body = b"ok-write"
+    step("Put object with owner credentials")
+    put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     try:
-        assert s3_object_key
+        step("Confirm GET body matches put")
+        assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == body
     finally:
+        step("Cleanup: delete object")
         delete_object(s3_client, s3_bucket_name, s3_object_key)

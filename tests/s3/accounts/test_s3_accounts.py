@@ -20,6 +20,7 @@ from framework.fixtures.s3_io import (
 from library.s3.client import get_object_bytes
 from library.scale.mms3 import MmS3, parse_mms3_access_secret
 from library.scale.paths import resolve_mm_binary
+from tests.s3._support import step
 from workflows.scale.ces_s3_setup import (
     ensure_account_absent,
     ensure_fresh_ephemeral_s3_path,
@@ -49,8 +50,10 @@ def test_account_list_includes_setup(
     Validates: Account name in list; access key length >= 16; secret length >= 20.
     Acceptance: Parsed keys meet length floors.
     """
+    step("List deploy account %s", s3_account_name)
     listed = mms3.account_list(s3_account_name)
     assert s3_account_name in listed
+    step("Confirm listed keys meet length floors")
     keys = parse_mms3_access_secret(listed, account_name=s3_account_name)
     assert len(keys.access_key) >= 16
     assert len(keys.secret_key) >= 20
@@ -64,10 +67,13 @@ def test_account_keys_work_for_api(s3_client, s3_bucket_name: str, s3_object_key
     Validates: GET == PUT body.
     Acceptance: Round-trip succeeds; object deleted in finally.
     """
+    step("Put object with deploy account keys")
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"account-ok")
     try:
+        step("Confirm GET body matches put")
         assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == b"account-ok"
     finally:
+        step("Cleanup: delete object")
         delete_object(s3_client, s3_bucket_name, s3_object_key)
 
 
@@ -94,9 +100,11 @@ def test_second_account_isolation(
     uid = int(s3_manifest.get("uid") or 9101) + 50
     gid = int(s3_manifest.get("gid") or 9101) + 50
     base = f"{filesystem_mount.rstrip('/')}/s3-iso-{run_id}"
+    step("Prepare: ensure account %s absent and path %s is fresh", other, base)
     ensure_account_absent(mms3, other)
     ensure_fresh_ephemeral_s3_path(ssh_runner, admin_private_ip, base)
     try:
+        step("Create second account %s on %s", other, base)
         # Let mms3 create + chown the path (avoids "directory already exists" note).
         created = mms3.account_create(
             other,
@@ -111,9 +119,11 @@ def test_second_account_isolation(
             access_key=keys.access_key,
             secret_key=keys.secret_key,
         )
+        step("Expect PutObject from second account on primary bucket to fail")
         with pytest.raises(ClientError):
             put_object_bytes(client, s3_bucket_name, s3_object_key, b"nope")
     finally:
+        step("Cleanup: delete account %s and remove tree %s", other, base)
         try:
             mms3.account_delete(other)
         except RuntimeError:
@@ -145,6 +155,7 @@ def test_account_scale_n(
     created: list[tuple[str, str]] = []  # (account, bucket)
     mount = filesystem_mount.rstrip("/")
     run_root = f"{mount}/s3-scale/{run_id}"
+    step("Create %s accounts, each with a bucket and put/get", n)
     try:
         for index in range(n):
             name = f"zyp-sc-{run_id}-{index}"
@@ -173,15 +184,18 @@ def test_account_scale_n(
                 secret_key=keys.secret_key,
             )
             key = f"ping-{run_id}"
+            step("Put object in bucket %s and confirm GET body", bucket)
             put_object_bytes(client, bucket, key, b"pong")
             try:
                 assert get_object_bytes(client, bucket, key) == b"pong"
             finally:
                 delete_object(client, bucket, key)
+        step("Confirm all created accounts appear in account list")
         listed = mms3.account_list()
         for name, _bucket in created:
             assert name in listed
     finally:
+        step("Cleanup: delete accounts, buckets, and tree %s", run_root)
         for name, bucket in created:
             try:
                 mms3.bucket_delete(bucket)

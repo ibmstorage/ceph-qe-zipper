@@ -11,6 +11,7 @@ import shlex
 import pytest
 
 from framework.fixtures.s3_io import delete_object, get_object_bytes, put_object_bytes, sha256_bytes
+from tests.s3._support import step
 
 pytestmark = [
     pytest.mark.multiprotocol,
@@ -37,16 +38,19 @@ def test_s3_to_posix(
     Acceptance: Digest match; S3 object deleted in finally.
     """
     body = b"s3-to-posix-payload"
+    step("Put object via S3")
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     remote = f"{s3_bucket_fs_path.rstrip('/')}/{s3_object_key}"
     # NSFS may nest keys; try direct path then find under bucket root.
     try:
+        step("Confirm POSIX sha256sum matches put body")
         out = ssh_runner.run(
             gpfs_client_private_ip,
             ["bash", "-lc", f"test -f {shlex.quote(remote)} && sha256sum {shlex.quote(remote)}"],
         )
         assert sha256_bytes(body) in out
     except RuntimeError:
+        step("Direct path missing; find file and confirm sha256sum")
         found = ssh_runner.run(
             gpfs_client_private_ip,
             [
@@ -61,6 +65,7 @@ def test_s3_to_posix(
         )
         assert sha256_bytes(body) in found
     finally:
+        step("Cleanup: delete S3 object")
         delete_object(s3_client, s3_bucket_name, s3_object_key)
 
 
@@ -83,6 +88,7 @@ def test_posix_to_s3(
     # Place file where NSFS expects objects for this bucket (flat key under bucket dir).
     key = s3_object_key.split("/")[-1]
     remote = f"{s3_bucket_fs_path.rstrip('/')}/{key}"
+    step("Write file on GPFS under bucket path")
     ssh_runner.run(
         gpfs_client_private_ip,
         [
@@ -95,9 +101,11 @@ def test_posix_to_s3(
         ],
     )
     try:
+        step("Confirm S3 GET matches POSIX body")
         got = get_object_bytes(s3_client, s3_bucket_name, key)
         assert got == body
     finally:
+        step("Cleanup: delete S3 object and remote file")
         try:
             delete_object(s3_client, s3_bucket_name, key)
         except Exception:  # noqa: BLE001

@@ -18,6 +18,7 @@ from framework.fixtures.s3_io import (
     put_object_bytes,
     sha256_bytes,
 )
+from tests.s3._support import step
 
 pytestmark = [
     pytest.mark.concurrency,
@@ -50,11 +51,14 @@ def test_concurrent_put_distinct_keys(
         return key
 
     try:
+        step("Concurrent PUT of %s distinct keys", _WORKERS)
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
             list(pool.map(_put, keys))
+        step("Confirm GET body matches each put")
         for key in keys:
             assert get_object_bytes(s3_client, s3_bucket_name, key) == f"c-{key}".encode()
     finally:
+        step("Cleanup: delete concurrent keys")
         delete_objects(s3_client, s3_bucket_name, keys)
 
 
@@ -71,6 +75,7 @@ def test_concurrent_get_distinct_keys(
     Acceptance: Exact match; keys deleted in finally.
     """
     keys = [f"{s3_object_key}-g{i}" for i in range(_WORKERS)]
+    step("Seed %s keys for concurrent GET", _WORKERS)
     for key in keys:
         put_object_bytes(s3_client, s3_bucket_name, key, key.encode())
     try:
@@ -78,10 +83,12 @@ def test_concurrent_get_distinct_keys(
         def _get(key: str) -> bytes:
             return get_object_bytes(s3_client, s3_bucket_name, key)
 
+        step("Concurrent GET and confirm bodies")
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
             results = list(pool.map(_get, keys))
         assert results == [key.encode() for key in keys]
     finally:
+        step("Cleanup: delete seeded keys")
         delete_objects(s3_client, s3_bucket_name, keys)
 
 
@@ -103,11 +110,14 @@ def test_concurrent_put_same_key_last_writer_wins(
         put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
 
     try:
+        step("Concurrent PUT of same key from %s writers", _WORKERS)
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
             list(pool.map(_put, bodies))
+        step("Confirm final GET body is one writer payload")
         got = get_object_bytes(s3_client, s3_bucket_name, s3_object_key)
         assert got in bodies
     finally:
+        step("Cleanup: delete object")
         delete_object(s3_client, s3_bucket_name, s3_object_key)
 
 
@@ -135,12 +145,15 @@ def test_mixed_put_get_list_delete(
         delete_object(s3_client, s3_bucket_name, key)
 
     try:
+        step("Mixed concurrent PUT/GET/LIST/DELETE")
         with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
             futures = [pool.submit(_work, i) for i in range(_WORKERS)]
             for fut in as_completed(futures):
                 fut.result()
+        step("Confirm prefix list is empty after deletes")
         assert list_objects(s3_client, s3_bucket_name, prefix=prefix) == []
     finally:
+        step("Cleanup: delete leftover keys")
         delete_objects(s3_client, s3_bucket_name, keys)
 
 
@@ -159,8 +172,10 @@ def test_many_small_objects(
     n = 40
     keys = [f"{s3_object_key}/small-{i:03d}" for i in range(n)]
     try:
+        step("Put %s small objects under one prefix", n)
         for key in keys:
             put_object_bytes(s3_client, s3_bucket_name, key, b"x")
+        step("List prefix and confirm SHA-256 of each object")
         listed = list_objects(s3_client, s3_bucket_name, prefix=f"{s3_object_key}/")
         assert set(listed) == set(keys)
         for key in keys:
@@ -168,4 +183,5 @@ def test_many_small_objects(
                 b"x"
             )
     finally:
+        step("Cleanup: delete small objects")
         delete_objects(s3_client, s3_bucket_name, keys)

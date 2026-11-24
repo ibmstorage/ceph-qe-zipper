@@ -15,6 +15,7 @@ from framework.fixtures.s3_io import (
     put_object_bytes,
     sha256_bytes,
 )
+from tests.s3._support import step
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ces, pytest.mark.s3, pytest.mark.scale]
 
@@ -32,15 +33,19 @@ def test_e2e_app_object_store_happy_path(
     Validates: SHA-256 match; key listed under ``e2e/app/`` then absent after delete.
     Acceptance: All asserts pass; key removed from prefix listing.
     """
+    step("Confirm deploy account name is set")
     assert s3_account_name
     key = f"e2e/app/{s3_object_key}"
     body = b"customer-dataset-" + b"\x00\xff" * 1024
     digest = sha256_bytes(body)
+    step("Put customer dataset")
     put_object_bytes(s3_client, s3_bucket_name, key, body)
     try:
+        step("Confirm SHA-256 and key listed under e2e/app/")
         assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, key)) == digest
         assert key in list_objects(s3_client, s3_bucket_name, prefix="e2e/app/")
     finally:
+        step("Cleanup: delete object and confirm absent from list")
         delete_object(s3_client, s3_bucket_name, key)
         assert key not in list_objects(s3_client, s3_bucket_name, prefix="e2e/app/")
 
@@ -59,8 +64,11 @@ def test_e2e_multi_account_isolation_smoke(
     Acceptance: Round-trip succeeds; object deleted in finally.
     """
     key = f"e2e/tenant/{s3_object_key}"
+    step("Put tenant object")
     put_object_bytes(s3_client, s3_bucket_name, key, b"tenant-a")
     try:
+        step("Confirm GET body matches put")
         assert get_object_bytes(s3_client, s3_bucket_name, key) == b"tenant-a"
     finally:
+        step("Cleanup: delete tenant object")
         delete_object(s3_client, s3_bucket_name, key)

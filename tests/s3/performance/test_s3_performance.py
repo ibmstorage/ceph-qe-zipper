@@ -12,6 +12,7 @@ import time
 import pytest
 
 from framework.fixtures.s3_io import delete_object, get_object_bytes, put_object_bytes
+from tests.s3._support import step
 
 pytestmark = [
     pytest.mark.performance,
@@ -50,16 +51,19 @@ def test_small_object_latency_probe(
     get_samples: list[float] = []
     keys = [f"{s3_object_key}-p{i}" for i in range(_ITERS)]
     try:
+        step("Probe 4 KiB PUT/GET latency over %s iterations", _ITERS)
         for key in keys:
             put_s, get_s = _timed_put_get(s3_client, s3_bucket_name, key, body)
             put_samples.append(put_s)
             get_samples.append(get_s)
+        step("Confirm PUT and GET p50 stay under 30s")
         put_p50 = statistics.median(put_samples)
         get_p50 = statistics.median(get_samples)
         # Soft ceiling keeps the probe from hanging forever on a broken endpoint.
         assert put_p50 < 30.0, f"PUT p50 too high: {put_p50:.3f}s"
         assert get_p50 < 30.0, f"GET p50 too high: {get_p50:.3f}s"
     finally:
+        step("Cleanup: delete probe objects")
         for key in keys:
             try:
                 delete_object(s3_client, s3_bucket_name, key)
@@ -82,10 +86,13 @@ def test_medium_object_throughput_probe(
     body = b"y" * (1024 * 1024)
     key = f"{s3_object_key}-1m"
     try:
+        step("Probe 1 MiB PUT/GET throughput")
         put_s, get_s = _timed_put_get(s3_client, s3_bucket_name, key, body)
+        step("Confirm PUT and GET each finish under 120s")
         assert put_s < 120.0
         assert get_s < 120.0
     finally:
+        step("Cleanup: delete probe object")
         try:
             delete_object(s3_client, s3_bucket_name, key)
         except Exception:  # noqa: BLE001

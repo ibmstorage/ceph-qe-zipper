@@ -20,6 +20,7 @@ from framework.fixtures.s3_io import (
     put_object_bytes,
     sha256_bytes,
 )
+from tests.s3._support import step
 
 pytestmark = [pytest.mark.sanity, pytest.mark.ces, pytest.mark.s3, pytest.mark.scale]
 
@@ -32,7 +33,9 @@ def test_endpoint_lists_buckets(s3_client) -> None:
     Validates: Return value is a Python list (empty or populated).
     Acceptance: No ClientError; isinstance(names, list).
     """
+    step("List buckets on CES endpoint")
     names = list_buckets(s3_client)
+    step("Confirm ListBuckets returns a list")
     assert isinstance(names, list)
 
 
@@ -44,7 +47,9 @@ def test_head_default_bucket(s3_client, s3_bucket_name: str) -> None:
     Validates: HeadBucket succeeds; bucket name appears in ListBuckets.
     Acceptance: Both checks pass (CreateBucket is out of scope).
     """
+    step("Head deploy bucket %s", s3_bucket_name)
     head_bucket(s3_client, s3_bucket_name)
+    step("Confirm bucket appears in ListBuckets")
     assert s3_bucket_name in list_buckets(s3_client)
 
 
@@ -61,15 +66,19 @@ def test_put_get_head_list_delete(
     Acceptance: All asserts pass; finally best-effort deletes the key.
     """
     body = b"zypper-s3-sanity-" + s3_object_key.encode()
+    step("Put object")
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     try:
+        step("Confirm GET, Head ContentLength, and list membership")
         assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == body
         meta = head_object(s3_client, s3_bucket_name, s3_object_key)
         assert int(meta["ContentLength"]) == len(body)
         assert s3_object_key in list_objects(s3_client, s3_bucket_name)
+        step("Delete object and confirm absent from list")
         delete_object(s3_client, s3_bucket_name, s3_object_key)
         assert s3_object_key not in list_objects(s3_client, s3_bucket_name)
     finally:
+        step("Cleanup: delete object")
         try:
             delete_object(s3_client, s3_bucket_name, s3_object_key)
         except Exception:  # noqa: BLE001 - best-effort cleanup
@@ -86,11 +95,14 @@ def test_copy_object(s3_client, s3_bucket_name: str, s3_object_key: str) -> None
     """
     body = b"copy-source"
     dest = f"{s3_object_key}-copy"
+    step("Put source object and copy in-bucket")
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     try:
         copy_object(s3_client, s3_bucket_name, s3_object_key, dest)
+        step("Confirm GET of dest matches source body")
         assert get_object_bytes(s3_client, s3_bucket_name, dest) == body
     finally:
+        step("Cleanup: delete source and dest")
         delete_objects(s3_client, s3_bucket_name, [s3_object_key, dest])
 
 
@@ -104,12 +116,15 @@ def test_multi_object_delete(s3_client, s3_bucket_name: str, s3_object_key: str)
     """
     keys = [f"{s3_object_key}-{i}" for i in range(3)]
     try:
+        step("Put 3 objects and DeleteObjects")
         for key in keys:
             put_object_bytes(s3_client, s3_bucket_name, key, b"x")
         delete_objects(s3_client, s3_bucket_name, keys)
+        step("Confirm prefix list is empty")
         listed = list_objects(s3_client, s3_bucket_name, prefix=s3_object_key)
         assert listed == []
     finally:
+        step("Cleanup: delete leftover keys")
         try:
             delete_objects(s3_client, s3_bucket_name, keys)
         except Exception:  # noqa: BLE001 - best-effort cleanup
@@ -126,8 +141,11 @@ def test_checksum_round_trip(s3_client, s3_bucket_name: str, s3_object_key: str)
     """
     body = bytes(range(256)) * 4
     digest = sha256_bytes(body)
+    step("Put patterned object")
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     try:
+        step("Confirm SHA-256 of GET matches put")
         assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, s3_object_key)) == digest
     finally:
+        step("Cleanup: delete object")
         delete_object(s3_client, s3_bucket_name, s3_object_key)

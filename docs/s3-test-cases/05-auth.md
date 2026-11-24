@@ -15,7 +15,7 @@ GOOD_SECRET="${AWS_SECRET_ACCESS_KEY}"
 
 | Field | Value |
 |-------|-------|
-| **Objective** | Deploy keys can PutObject |
+| **Objective** | Deploy keys can PutObject and GetObject returns the same body |
 | **Automated** | `test_valid_credentials` |
 
 ### Steps
@@ -23,6 +23,8 @@ GOOD_SECRET="${AWS_SECRET_ACCESS_KEY}"
 ```bash
 printf 'ok' > /tmp/s3-tc-040.body
 s3api put-object --bucket "${S3_BUCKET}" --key "${KEY}" --body /tmp/s3-tc-040.body
+s3api get-object --bucket "${S3_BUCKET}" --key "${KEY}" /tmp/s3-tc-040.got
+cmp /tmp/s3-tc-040.body /tmp/s3-tc-040.got
 echo "exit=$?"
 ```
 
@@ -31,17 +33,18 @@ echo "exit=$?"
 | Check | Pass if |
 |-------|---------|
 | exit | `0` |
+| body | `cmp` matches `/tmp/s3-tc-040.body` |
 | error | no `AccessDenied` / `InvalidAccessKeyId` |
 
 ### Acceptance
 
-PUT succeeds with deploy credentials.
+PUT succeeds and GET body matches what was put.
 
 ### Cleanup
 
 ```bash
 s3api delete-object --bucket "${S3_BUCKET}" --key "${KEY}" 2>/dev/null || true
-rm -f /tmp/s3-tc-040.body
+rm -f /tmp/s3-tc-040.body /tmp/s3-tc-040.got
 ```
 
 ---
@@ -229,7 +232,7 @@ rm -f /tmp/s3-tc-045.body
 
 | Field | Value |
 |-------|-------|
-| **Objective** | Owner still writes after deny cases |
+| **Objective** | Owner still writes after deny cases and GET returns the same body |
 | **Automated** | `test_authorized_write_still_works` |
 
 ### Steps
@@ -237,6 +240,8 @@ rm -f /tmp/s3-tc-045.body
 ```bash
 printf 'ok-write' > /tmp/s3-tc-046.body
 s3api put-object --bucket "${S3_BUCKET}" --key "${KEY}" --body /tmp/s3-tc-046.body
+s3api get-object --bucket "${S3_BUCKET}" --key "${KEY}" /tmp/s3-tc-046.got
+cmp /tmp/s3-tc-046.body /tmp/s3-tc-046.got
 echo "exit=$?"
 ```
 
@@ -245,14 +250,15 @@ echo "exit=$?"
 | Check | Pass if |
 |-------|---------|
 | exit | `0` |
+| body | `cmp` matches `/tmp/s3-tc-046.body` |
 
 ### Acceptance
 
-Deploy credentials still work after negative auth TCs.
+Deploy credentials still work after negative auth TCs, and GET body matches the put.
 
 ### Cleanup
 
 ```bash
 s3api delete-object --bucket "${S3_BUCKET}" --key "${KEY}" 2>/dev/null || true
-rm -f /tmp/s3-tc-046.body
+rm -f /tmp/s3-tc-046.body /tmp/s3-tc-046.got
 ```

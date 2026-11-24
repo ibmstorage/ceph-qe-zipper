@@ -18,6 +18,7 @@ from framework.fixtures.s3_io import (
     put_object_bytes,
     sha256_bytes,
 )
+from tests.s3._support import step
 
 pytestmark = [
     pytest.mark.security,
@@ -46,13 +47,16 @@ def _put_get_round_trip(
         secret_key=secret_key,
         scheme=scheme,
     )
+    step("Put object over %s and confirm GET body and SHA-256", scheme)
     put_object_bytes(client, bucket, key, body)
     try:
         got = get_object_bytes(client, bucket, key)
         assert got == body
         assert sha256_bytes(got) == sha256_bytes(body)
     finally:
+        step("Cleanup: delete object")
         delete_object(client, bucket, key)
+    step("Confirm client endpoint uses %s", scheme)
     assert endpoint.startswith(f"{scheme}://")
 
 
@@ -75,6 +79,7 @@ def test_http_put_get(
     access_key, secret_key = s3_credentials
     port = int(s3_manifest.get("port") or S3_DEFAULT_PORT)
     body = b"http-transport-" + s3_object_key.encode()
+    step("HTTP put/get round-trip on port %s", port)
     _put_get_round_trip(
         ces_addresses=ces_addresses,
         port=port,
@@ -104,6 +109,7 @@ def test_https_put_get(
     access_key, secret_key = s3_credentials
     ssl_port = int(s3_manifest.get("ssl_port") or S3_DEFAULT_SSL_PORT)
     body = b"https-transport-" + s3_object_key.encode()
+    step("HTTPS put/get round-trip on port %s", ssl_port)
     _put_get_round_trip(
         ces_addresses=ces_addresses,
         port=ssl_port,

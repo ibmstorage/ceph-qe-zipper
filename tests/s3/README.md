@@ -29,3 +29,5 @@ Do not ship smoke-only tests (no assert beyond “no exception”).
 Use ``tests.s3._support.step(...)`` for short TC phase lines (create / verify / cleanup).
 Those sit under pytest ``TEST START`` / ``TEST END`` and above library/SSH detail so
 Jenkins shows *what the case is doing*, not only remote argv. Do not log secrets.
+``library/s3/client.py`` also emits INFO for each S3 API helper call (ListBuckets,
+PutObject, GetObject, multipart, policy, versioning, lifecycle, and the other helpers).

@@ -1,4 +1,8 @@
-"""Extended S3 auth coverage (plan S3-303 … S3-311)."""
+"""Extended S3 auth coverage (invalid secret, missing creds, isolation smoke).
+
+Markers: ``auth``, ``security``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-042 … S3-TC-046 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -25,7 +29,13 @@ def test_invalid_secret_key(
     s3_scheme: str,
     s3_credentials: tuple[str, str],
 ) -> None:
-    """S3-303: wrong secret key is rejected."""
+    """S3-TC-042: Invalid secret key is rejected.
+
+    Objective: Wrong secret cannot authenticate ListBuckets.
+    Prerequisites: Common live S3; real access key paired with bogus secret.
+    Validates: ListBuckets raises ``ClientError``.
+    Acceptance: Auth failure for bad secret.
+    """
     access, _secret = s3_credentials
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
     bad = build_s3_client(
@@ -45,7 +55,13 @@ def test_missing_credentials(
     s3_port: int,
     s3_scheme: str,
 ) -> None:
-    """S3-304: empty credentials are rejected."""
+    """S3-TC-043: Empty credentials are rejected.
+
+    Objective: Anonymous / empty keys cannot ListBuckets.
+    Prerequisites: Common live S3 endpoint reachable.
+    Validates: ListBuckets raises ``ClientError``.
+    Acceptance: No successful anonymous list.
+    """
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
     anon = build_s3_client(
         S3ClientConfig(
@@ -65,9 +81,14 @@ def test_tampered_signature_rejected(
     s3_scheme: str,
     s3_credentials: tuple[str, str],
 ) -> None:
-    """S3-305/306: slightly corrupted secret (invalid signature) is rejected."""
+    """S3-TC-044: Tampered secret (invalid SigV4) is rejected.
+
+    Objective: Slightly corrupted secret fails signature check.
+    Prerequisites: Common live S3; deploy credentials available to mutate.
+    Validates: ListBuckets raises ``ClientError``.
+    Acceptance: Auth failure without looking like a missing-key case.
+    """
     access, secret = s3_credentials
-    # Flip last character so SigV4 fails without looking like a missing key.
     flipped = secret[:-1] + ("A" if secret[-1] != "A" else "B")
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
     bad = build_s3_client(
@@ -90,10 +111,12 @@ def test_foreign_account_denied_on_primary_bucket(
     s3_scheme: str,
     s3_credentials: tuple[str, str],
 ) -> None:
-    """S3-307/308: credentials that are not the bucket owner cannot write (smoke).
+    """S3-TC-045: Non-owner / invalid principal cannot write primary bucket.
 
-    Uses a deliberately wrong access key with the real secret shape so the
-    request authenticates as a non-owner / invalid principal.
+    Objective: Foreign access key is denied PutObject on the deploy bucket (smoke).
+    Prerequisites: Common live S3; deploy bucket name known.
+    Validates: PutObject raises ``ClientError``.
+    Acceptance: Write denied (deep multi-account isolation is S3-TC-052).
     """
     _access, secret = s3_credentials
     endpoint = s3_endpoint_urls(ces_addresses, s3_port, scheme=s3_scheme)[0]
@@ -114,7 +137,13 @@ def test_authorized_write_still_works(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-310: authorized account can write (pairs with deny cases)."""
+    """S3-TC-046: Authorized account can still write after deny cases.
+
+    Objective: Owner credentials remain usable (pairs with S3-TC-041…045).
+    Prerequisites: Common live S3; deploy client fixture.
+    Validates: PutObject succeeds.
+    Acceptance: No ClientError; object deleted in finally.
+    """
     from framework.fixtures.s3_io import delete_object
 
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"ok-write")

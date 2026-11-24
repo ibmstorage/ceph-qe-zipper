@@ -10,17 +10,29 @@ _FORMAT = "%(asctime)s | %(levelname)-8s | %(name)-30s | %(message)s"
 _DATEFMT = "%Y-%m-%d %H:%M:%S"
 
 
-def configure_logging(*, verbose: bool = False, log_file: str = "") -> None:
-    """Set console (and optional file) logging. Safe to call once at CLI start."""
-    level = logging.DEBUG if verbose else logging.INFO
+def configure_logging(*, verbose: bool = False, log_file: str = "", ssh_log: str = "") -> None:
+    """
+    Set console (and optional file) logging. Safe to call once at CLI start.
+
+    Console stays INFO unless ``-v`` (DEBUG). When ``--log-file`` is set, the
+    file always captures DEBUG so summary SSH mode still keeps full transcripts
+    on disk. Optional ``ssh_log`` selects ``summary`` (default) or ``full``.
+    """
+    if ssh_log:
+        from helpers.ssh import set_ssh_log_mode
+
+        set_ssh_log_mode(ssh_log)
+
+    console_level = logging.DEBUG if verbose else logging.INFO
     root = logging.getLogger()
     root.handlers.clear()
-    root.setLevel(level)
+    # Root stays DEBUG so a file handler can record SSH detail while console is INFO.
+    root.setLevel(logging.DEBUG)
 
     formatter = logging.Formatter(_FORMAT, datefmt=_DATEFMT)
 
     console = logging.StreamHandler()
-    console.setLevel(level)
+    console.setLevel(console_level)
     console.setFormatter(formatter)
     root.addHandler(console)
 
@@ -28,7 +40,7 @@ def configure_logging(*, verbose: bool = False, log_file: str = "") -> None:
         path = Path(log_file).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
         file_handler = logging.FileHandler(path, encoding="utf-8")
-        file_handler.setLevel(level)
+        file_handler.setLevel(logging.DEBUG)
         file_handler.setFormatter(formatter)
         root.addHandler(file_handler)
         logging.getLogger(__name__).info("Logging to %s", path)

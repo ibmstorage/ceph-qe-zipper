@@ -109,6 +109,66 @@ def bucket_exists(list_output: str, bucket_name: str) -> bool:
     return False
 
 
+# Ephemeral live-suite trees only — never the deploy account root ``…/s3``.
+_EPHEMERAL_S3_MARKERS = ("/s3-acc/", "/s3-scale/", "/s3-iso-")
+
+
+def is_ephemeral_s3_path(path: str) -> bool:
+    """True when ``path`` is under a UUID-scoped test tree (safe to rm -rf)."""
+    normalized = (path or "").rstrip("/")
+    if len(normalized) < 16 or not normalized.startswith("/"):
+        return False
+    return any(
+        marker in normalized + "/" or marker in normalized for marker in _EPHEMERAL_S3_MARKERS
+    )
+
+
+def remove_ephemeral_s3_tree(runner: CommandRunner, host: str, path: str) -> None:
+    """
+    Best-effort ``rm -rf`` for a test-owned FS tree after account/bucket delete.
+
+    Refuses deploy roots (``…/s3``, ``…/s3/zypper-test``) so suites cannot wipe
+    the shared lab bucket path.
+    """
+    target = (path or "").rstrip("/")
+    if not is_ephemeral_s3_path(target):
+        raise ValueError(
+            f"refusing to remove non-ephemeral S3 path {path!r} "
+            f"(expected one of {_EPHEMERAL_S3_MARKERS})"
+        )
+    runner.run(host, ["rm", "-rf", "--", target])
+    logger.info("Removed ephemeral CES S3 tree %s", target)
+
+
+def ensure_fresh_ephemeral_s3_path(runner: CommandRunner, host: str, path: str) -> None:
+    """
+    Make ``path`` absent so ``mms3 account|bucket create`` owns mkdir + chown.
+
+    Pre-creating the directory causes mms3 to log
+    ``Note: The directory '…' already exists. Skipping update of ownership…``
+    and skip its permission pass. Ephemeral suites should call this instead of
+    ``mkdir``/``ensure_s3_fs_paths`` before create.
+    """
+    remove_ephemeral_s3_tree(runner, host, path)
+
+
+def ensure_account_absent(s3: MmS3, account_name: str) -> None:
+    """Delete ``account_name`` when listed so a retry is idempotent."""
+    if not account_name:
+        return
+    try:
+        listed = s3.account_list(account_name)
+    except RuntimeError:
+        return
+    if not account_exists(listed, account_name):
+        return
+    logger.info("Deleting leftover CES S3 account %s before recreate", account_name)
+    try:
+        s3.account_delete(account_name)
+    except RuntimeError as exc:
+        logger.warning("Could not delete leftover account %s: %s", account_name, exc)
+
+
 def ensure_s3_fs_paths(
     runner: CommandRunner,
     host: str,
@@ -118,7 +178,12 @@ def ensure_s3_fs_paths(
     uid: int,
     gid: int,
 ) -> None:
-    """Create bucket dirs and chown to the S3 account uid/gid (NSFS write auth)."""
+    """
+    Create bucket dirs and chown to the S3 account uid/gid (NSFS write auth).
+
+    Use for the **deploy-time** shared account/bucket. Ephemeral test accounts
+    should use :func:`ensure_fresh_ephemeral_s3_path` so mms3 creates the tree.
+    """
     runner.run(host, ["mkdir", "-p", buckets_path, bucket_fs_path])
     runner.run(host, ["chown", "-R", f"{uid}:{gid}", buckets_path])
     runner.run(host, ["chmod", "2770", buckets_path, bucket_fs_path])

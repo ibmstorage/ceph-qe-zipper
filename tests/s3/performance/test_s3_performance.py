@@ -1,4 +1,8 @@
-"""Light performance probes (not a full benchmark suite)."""
+"""Light performance probes (not a full benchmark matrix).
+
+Markers: ``performance``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-130 … S3-TC-131 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -34,7 +38,13 @@ def test_small_object_latency_probe(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """4 KiB PUT/GET latency sample (records p50; asserts operations succeed)."""
+    """S3-TC-130: 4 KiB PUT/GET latency probe.
+
+    Objective: Small-object IO succeeds with soft p50 latency ceilings.
+    Prerequisites: Common live S3.
+    Validates: Each GET == PUT; PUT p50 < 30s; GET p50 < 30s.
+    Acceptance: Soft ceilings hold (broken endpoint fails fast); keys deleted.
+    """
     body = b"x" * 4096
     put_samples: list[float] = []
     get_samples: list[float] = []
@@ -62,7 +72,13 @@ def test_medium_object_throughput_probe(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """1 MiB PUT/GET completes and returns matching bytes."""
+    """S3-TC-131: 1 MiB PUT/GET throughput probe.
+
+    Objective: Medium object round-trip completes within soft time ceilings.
+    Prerequisites: Common live S3.
+    Validates: GET == PUT; each op < 120s.
+    Acceptance: Content match and time ceilings; object deleted.
+    """
     body = b"y" * (1024 * 1024)
     key = f"{s3_object_key}-1m"
     try:

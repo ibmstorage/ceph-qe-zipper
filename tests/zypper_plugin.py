@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,8 @@ import pytest
 from framework.context.loader import ROOT
 from framework.context.run_manifest import env_work_root, load_run_manifest
 
+_TEST_LOG = logging.getLogger("ceph-zypper.tests")
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--zypper-env-name", action="store", default="")
@@ -17,10 +20,22 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--zypper-work-dir", action="store", default="")
     parser.addoption("--zypper-credentials", action="store", default="")
     parser.addoption("--zypper-configuration", action="store", default="")
+    parser.addoption(
+        "--ssh-log",
+        action="store",
+        default=None,
+        help="SSH console style: summary|full (default: CLI/env / summary).",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
     from framework.fixtures.env import set_runtime_context
+
+    ssh_log_opt = config.getoption("--ssh-log")
+    if ssh_log_opt:
+        from helpers.ssh import set_ssh_log_mode
+
+        set_ssh_log_mode(str(ssh_log_opt))
 
     env_name = str(config.getoption("--zypper-env-name") or "")
     context = str(config.getoption("--zypper-context") or "")
@@ -47,6 +62,16 @@ def pytest_configure(config: pytest.Config) -> None:
         "run_manifest": manifest,
     }
     set_runtime_context(runtime)
+
+
+def pytest_runtest_logstart(nodeid: str, location: Any) -> None:
+    del location
+    _TEST_LOG.info("==== START %s ====", nodeid)
+
+
+def pytest_runtest_logfinish(nodeid: str, location: Any) -> None:
+    del location
+    _TEST_LOG.info("==== END %s ====", nodeid)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

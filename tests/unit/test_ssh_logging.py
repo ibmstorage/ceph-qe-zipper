@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import logging
+
 from helpers.ssh import (
+    argv_may_emit_mms3_keys,
     argv_reads_private_key,
     format_argv_for_log,
+    format_argv_short,
+    get_ssh_log_mode,
+    is_housekeeping_argv,
     is_probe_argv,
     redact_argv,
+    redact_mms3_keys_in_line,
     redact_remote_line,
     redact_remote_text,
+    set_ssh_log_mode,
 )
 
 
@@ -62,6 +70,69 @@ def test_probe_argv_detection() -> None:
     assert not is_probe_argv(["dnf", "install", "-y", "nfs-utils"])
 
 
+def test_housekeeping_argv_detection() -> None:
+    assert is_housekeeping_argv(["mkdir", "-p", "/ibm/fs1/s3"])
+    assert is_housekeeping_argv(["chown", "-R", "9101:9101", "/ibm/fs1/s3"])
+    assert is_housekeeping_argv(["rm", "-rf", "/ibm/fs1/s3-acc/tmp"])
+    assert is_housekeeping_argv(
+        ["bash", "-lc", "mkdir -p /ibm/fs1/s3 && chown 9101:9101 /ibm/fs1/s3"]
+    )
+    assert not is_housekeeping_argv(
+        ["/usr/lpp/mmfs/bin/mms3", "account", "list", "--account-name", "zypper"]
+    )
+
+
+def test_format_argv_short_truncates() -> None:
+    short = format_argv_short(
+        [
+            "/usr/lpp/mmfs/bin/mms3",
+            "account",
+            "create",
+            "--account-name",
+            "a",
+            "--uid",
+            "1",
+            "--gid",
+            "1",
+            "--new-buckets-path",
+            "/p",
+            "--fs-path",
+            "/q",
+        ]
+    )
+    assert short.startswith("mms3 ")
+    assert "…" in short
+
+
+def test_ssh_log_mode_roundtrip(monkeypatch) -> None:
+    monkeypatch.delenv("ZYPPER_SSH_LOG", raising=False)
+    previous = get_ssh_log_mode()
+    try:
+        set_ssh_log_mode("full")
+        assert get_ssh_log_mode() == "full"
+        set_ssh_log_mode("summary")
+        assert get_ssh_log_mode() == "summary"
+    finally:
+        set_ssh_log_mode(previous)
+
+
+def test_mms3_key_redaction_in_log_lines() -> None:
+    assert argv_may_emit_mms3_keys(
+        ["/usr/lpp/mmfs/bin/mms3", "account", "list", "--account-name", "z"]
+    )
+    line = "zypper-s3   9101  9101  /ibm/fs1/s3  ABCdef0123456789xyz  SECRETkey0123456789abcd"
+    redacted = redact_mms3_keys_in_line(line)
+    assert "ABCdef0123456789xyz" not in redacted
+    assert "SECRETkey0123456789abcd" not in redacted
+    assert "***" in redacted
+    assert "9101" in redacted
+    blob = redact_remote_text(
+        line + "\n",
+        argv=["/usr/lpp/mmfs/bin/mms3", "account", "list"],
+    )
+    assert "SECRETkey0123456789abcd" not in blob
+
+
 def test_redact_remote_private_key_block() -> None:
     begin = "-----BEGIN " + "OPENSSH PRIVATE KEY-----"
     end = "-----END " + "OPENSSH PRIVATE KEY-----"
@@ -81,3 +152,44 @@ def test_redact_remote_line_state_machine() -> None:
     shown, in_key = redact_remote_line("unit-secret", in_private_key=True)
     assert shown is None
     assert in_key
+
+
+def test_configure_logging_file_is_debug(tmp_path, monkeypatch) -> None:
+    from helpers.logging_setup import configure_logging
+
+    log_path = tmp_path / "run.log"
+    configure_logging(verbose=False, log_file=str(log_path), ssh_log="summary")
+    assert get_ssh_log_mode() == "summary"
+    root = logging.getLogger()
+    file_handlers = [h for h in root.handlers if isinstance(h, logging.FileHandler)]
+    assert file_handlers
+    assert file_handlers[0].level == logging.DEBUG
+    console = [
+        h
+        for h in root.handlers
+        if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)
+    ]
+    assert console
+    assert console[0].level == logging.INFO
+
+
+def test_cli_accepts_ssh_log() -> None:
+    from cli.args import parse_args
+    from framework.context.loader import ROOT
+
+    ha = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
+    args = parse_args(
+        [
+            "deploy",
+            "--context",
+            str(ha),
+            "--env-name",
+            "unit",
+            "--dry-run",
+            "--ssh-log",
+            "full",
+            "--installer-export",
+            "nfs.lab.example:/export/scale",
+        ]
+    )
+    assert args.ssh_log == "full"

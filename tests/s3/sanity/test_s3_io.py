@@ -1,4 +1,8 @@
-"""P0 CES S3 bucket/object sanity (NooBaa on CES)."""
+"""P0 CES S3 bucket/object sanity (NooBaa on CES).
+
+Markers: ``sanity``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-001 … S3-TC-006 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -21,11 +25,25 @@ pytestmark = [pytest.mark.sanity, pytest.mark.ces, pytest.mark.s3, pytest.mark.s
 
 
 def test_endpoint_lists_buckets(s3_client) -> None:
+    """S3-TC-001: Endpoint lists buckets.
+
+    Objective: Confirm the CES S3 endpoint accepts authenticated ListBuckets.
+    Prerequisites: Common live S3 (deploy account keys; reachable CES IP).
+    Validates: Return value is a Python list (empty or populated).
+    Acceptance: No ClientError; isinstance(names, list).
+    """
     names = list_buckets(s3_client)
     assert isinstance(names, list)
 
 
 def test_head_default_bucket(s3_client, s3_bucket_name: str) -> None:
+    """S3-TC-002: Head and list the deploy-time bucket.
+
+    Objective: Deploy bucket is present and headable.
+    Prerequisites: Common live S3; ``s3_bucket_name`` from run.yaml.
+    Validates: HeadBucket succeeds; bucket name appears in ListBuckets.
+    Acceptance: Both checks pass (CreateBucket is out of scope).
+    """
     head_bucket(s3_client, s3_bucket_name)
     assert s3_bucket_name in list_buckets(s3_client)
 
@@ -35,6 +53,13 @@ def test_put_get_head_list_delete(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
+    """S3-TC-003: Put / get / head / list / delete round-trip.
+
+    Objective: Full object CRUD on the deploy bucket with a unique key.
+    Prerequisites: Common live S3; writable bucket path (uid/gid ownership).
+    Validates: GET body == PUT; Head ContentLength; key in List then absent after Delete.
+    Acceptance: All asserts pass; finally best-effort deletes the key.
+    """
     body = b"zypper-s3-sanity-" + s3_object_key.encode()
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     try:
@@ -52,6 +77,13 @@ def test_put_get_head_list_delete(
 
 
 def test_copy_object(s3_client, s3_bucket_name: str, s3_object_key: str) -> None:
+    """S3-TC-004: In-bucket CopyObject preserves content.
+
+    Objective: CopyObject duplicates object bytes under a new key.
+    Prerequisites: Common live S3.
+    Validates: GET(dest) == source body.
+    Acceptance: Content match; source and dest deleted in finally.
+    """
     body = b"copy-source"
     dest = f"{s3_object_key}-copy"
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
@@ -63,6 +95,13 @@ def test_copy_object(s3_client, s3_bucket_name: str, s3_object_key: str) -> None
 
 
 def test_multi_object_delete(s3_client, s3_bucket_name: str, s3_object_key: str) -> None:
+    """S3-TC-005: DeleteObjects clears multiple keys.
+
+    Objective: Batch delete removes all listed keys.
+    Prerequisites: Common live S3.
+    Validates: List by prefix is empty after DeleteObjects.
+    Acceptance: Prefix list == []; finally re-deletes if needed.
+    """
     keys = [f"{s3_object_key}-{i}" for i in range(3)]
     try:
         for key in keys:
@@ -78,6 +117,13 @@ def test_multi_object_delete(s3_client, s3_bucket_name: str, s3_object_key: str)
 
 
 def test_checksum_round_trip(s3_client, s3_bucket_name: str, s3_object_key: str) -> None:
+    """S3-TC-006: SHA-256 of body survives put/get.
+
+    Objective: Content integrity beyond ETag-only checks.
+    Prerequisites: Common live S3.
+    Validates: sha256(GET) == sha256(PUT) for a patterned payload.
+    Acceptance: Digests equal; object deleted in finally.
+    """
     body = bytes(range(256)) * 4
     digest = sha256_bytes(body)
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)

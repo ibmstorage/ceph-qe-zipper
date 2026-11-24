@@ -1,4 +1,9 @@
-"""Multipart upload coverage (plan S3-201 … S3-215)."""
+"""Multipart upload coverage (initiate, parts, complete, abort, negatives).
+
+Markers: ``multipart``, ``tier1``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-090 … S3-TC-096 — see ``docs/s3-test-cases.md``.
+Unsupported APIs → ``pytest.skip`` via ``skip_if_unsupported``.
+"""
 
 from __future__ import annotations
 
@@ -39,7 +44,13 @@ def test_multipart_initiate_upload_parts_list_complete_integrity(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-201…206: initiate, upload parts (incl. reorder), list, complete, SHA-256."""
+    """S3-TC-090: Initiate, upload parts (reordered), list, complete, SHA-256.
+
+    Objective: Full MPU happy path with out-of-order UploadPart.
+    Prerequisites: Common live S3; CreateMultipartUpload supported (else skip).
+    Validates: ListParts has all part numbers; sha256(GET) == original body.
+    Acceptance: Integrity match; incomplete upload aborted / object deleted on failure.
+    """
     body = os.urandom(2 * _PART_SIZE + 1024)
     digest = sha256_bytes(body)
     chunks = multipart_parts_from_body(body, part_size=_PART_SIZE)
@@ -94,7 +105,13 @@ def test_multipart_abort_and_list_incomplete(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-207, S3-208: abort leaves no object; incomplete upload listable before abort."""
+    """S3-TC-091: List incomplete MPU then Abort removes it.
+
+    Objective: Incomplete uploads are listable and Abort clears the upload id.
+    Prerequisites: Common live S3; CreateMultipartUpload supported (else skip).
+    Validates: UploadId in ListMultipartUploads before abort; absent after.
+    Acceptance: Abort succeeds; no leftover incomplete upload for that id.
+    """
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
@@ -130,7 +147,13 @@ def test_multipart_retry_same_part_number(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-209: re-upload same part number; completion uses last ETag."""
+    """S3-TC-092: Re-upload same PartNumber; last body wins.
+
+    Objective: Retrying UploadPart for the same part number replaces prior data.
+    Prerequisites: Common live S3; MPU supported (else skip).
+    Validates: Completed object bytes and SHA-256 match the last part-1 body + tail.
+    Acceptance: Content matches last upload; cleanup abort/delete.
+    """
     first = os.urandom(_PART_SIZE)
     second = os.urandom(_PART_SIZE)
     tail = os.urandom(1024)
@@ -194,7 +217,13 @@ def test_multipart_invalid_part_number_rejected(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-210: invalid part number is rejected."""
+    """S3-TC-093: PartNumber 0 is rejected.
+
+    Objective: Invalid part numbers fail UploadPart.
+    Prerequisites: Common live S3; MPU supported (else skip).
+    Validates: UploadPart(part_number=0) raises ClientError.
+    Acceptance: Error raised; MPU aborted in finally.
+    """
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
@@ -221,7 +250,13 @@ def test_multipart_complete_with_missing_part_fails(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-211, S3-212: complete with bogus/missing part info fails."""
+    """S3-TC-094: CompleteMultipartUpload with missing part fails.
+
+    Objective: Completing with a non-uploaded part etag is rejected.
+    Prerequisites: Common live S3; MPU supported (else skip).
+    Validates: Complete with fabricated part 2 raises ClientError.
+    Acceptance: Failure; MPU aborted in finally.
+    """
     try:
         upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
     except ClientError as exc:
@@ -255,7 +290,13 @@ def test_multipart_concurrent_parts(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-214: upload parts concurrently then complete with integrity check."""
+    """S3-TC-095: Concurrent UploadPart then complete.
+
+    Objective: Parallel part uploads compose a correct object.
+    Prerequisites: Common live S3; MPU supported (else skip).
+    Validates: sha256(GET) == original 3×5MiB body.
+    Acceptance: Integrity match; cleanup on failure.
+    """
     body = os.urandom(3 * _PART_SIZE)
     digest = sha256_bytes(body)
     chunks = multipart_parts_from_body(body, part_size=_PART_SIZE)
@@ -309,7 +350,13 @@ def test_multipart_part_copy_from_existing_object(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-215: UploadPartCopy from an existing object when supported."""
+    """S3-TC-096: UploadPartCopy from an existing object.
+
+    Objective: Part copy composes an object matching the source bytes.
+    Prerequisites: Common live S3; CreateMultipartUpload and UploadPartCopy supported (else skip).
+    Validates: GET completed object == source body.
+    Acceptance: Content match; source and dest deleted; skip if API absent.
+    """
     source_key = f"{s3_object_key}-src"
     source_body = os.urandom(_PART_SIZE)
     put_object_bytes(s3_client, s3_bucket_name, source_key, source_body)

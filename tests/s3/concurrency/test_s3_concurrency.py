@@ -1,4 +1,8 @@
-"""Concurrent S3 workloads (plan S3-501 … S3-510 subset)."""
+"""Concurrent S3 workloads (lab-sized worker count).
+
+Markers: ``concurrency``, ``tier1``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-100 … S3-TC-104 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -31,7 +35,13 @@ def test_concurrent_put_distinct_keys(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-503/505: multiple concurrent PUTs to distinct keys succeed."""
+    """S3-TC-100: Concurrent PUT to distinct keys.
+
+    Objective: Parallel writers to different keys all succeed.
+    Prerequisites: Common live S3.
+    Validates: Each GET matches the body written for that key.
+    Acceptance: All workers succeed; keys deleted in finally.
+    """
     keys = [f"{s3_object_key}-{i}" for i in range(_WORKERS)]
 
     def _put(key: str) -> str:
@@ -53,7 +63,13 @@ def test_concurrent_get_distinct_keys(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-504: concurrent GETs return matching content."""
+    """S3-TC-101: Concurrent GET of distinct keys.
+
+    Objective: Parallel readers return correct bodies.
+    Prerequisites: Common live S3; keys pre-seeded.
+    Validates: Parallel GET results equal expected bodies in key order.
+    Acceptance: Exact match; keys deleted in finally.
+    """
     keys = [f"{s3_object_key}-g{i}" for i in range(_WORKERS)]
     for key in keys:
         put_object_bytes(s3_client, s3_bucket_name, key, key.encode())
@@ -74,7 +90,13 @@ def test_concurrent_put_same_key_last_writer_wins(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-506: concurrent PUT same key — final object is one of the writers' bodies."""
+    """S3-TC-102: Concurrent PUT same key — one writer wins.
+
+    Objective: Same-key race leaves a coherent final object.
+    Prerequisites: Common live S3.
+    Validates: Final GET body is one of the concurrent writers' payloads.
+    Acceptance: Body ∈ writers; key deleted in finally.
+    """
     bodies = [f"writer-{i}".encode() for i in range(_WORKERS)]
 
     def _put(body: bytes) -> None:
@@ -94,7 +116,13 @@ def test_mixed_put_get_list_delete(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-509: mixed concurrent PUT/GET/LIST/DELETE stays consistent."""
+    """S3-TC-103: Mixed concurrent PUT/GET/LIST/DELETE.
+
+    Objective: Mixed ops under concurrency complete without corruption.
+    Prerequisites: Common live S3.
+    Validates: Each worker's GET matches its PUT; prefix list empty after all deletes.
+    Acceptance: No worker exception; leftovers cleaned in finally.
+    """
     prefix = s3_object_key
     keys = [f"{prefix}-m{i}" for i in range(_WORKERS)]
 
@@ -121,7 +149,13 @@ def test_many_small_objects(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """S3-510: many small objects under one prefix (lab-sized)."""
+    """S3-TC-104: Many small objects under one prefix.
+
+    Objective: List/get integrity for 40 small objects (lab-sized).
+    Prerequisites: Common live S3.
+    Validates: List set equals put keys; each GET SHA-256 matches ``b"x"``.
+    Acceptance: Full set listed; all objects deleted in finally.
+    """
     n = 40
     keys = [f"{s3_object_key}/small-{i:03d}" for i in range(n)]
     try:

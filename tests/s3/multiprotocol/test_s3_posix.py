@@ -1,4 +1,8 @@
-"""S3 ↔ POSIX (GPFS client) unified namespace checks."""
+"""S3 ↔ POSIX (GPFS client) unified namespace checks.
+
+Markers: ``multiprotocol``, ``gpfs``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-140 … S3-TC-141 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +29,13 @@ def test_s3_to_posix(
     gpfs_client_private_ip: str,
     ssh_runner,
 ) -> None:
+    """S3-TC-140: S3 PUT visible as POSIX file on GPFS client.
+
+    Objective: Object written via S3 appears under the bucket filesystem path.
+    Prerequisites: Common live S3; GPFS client VSI; ``s3_bucket_fs_path`` mounted.
+    Validates: Remote sha256sum contains sha256 of PUT body (direct path or find).
+    Acceptance: Digest match; S3 object deleted in finally.
+    """
     body = b"s3-to-posix-payload"
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
     remote = f"{s3_bucket_fs_path.rstrip('/')}/{s3_object_key}"
@@ -61,6 +72,13 @@ def test_posix_to_s3(
     gpfs_client_private_ip: str,
     ssh_runner,
 ) -> None:
+    """S3-TC-141: POSIX write under bucket path readable via S3 GET.
+
+    Objective: File created on GPFS under the bucket dir is readable as an S3 object.
+    Prerequisites: Common live S3; GPFS client; writable ``s3_bucket_fs_path``.
+    Validates: S3 GET == POSIX-written body.
+    Acceptance: Content match; object and remote file removed in finally.
+    """
     body = b"posix-to-s3-payload"
     # Place file where NSFS expects objects for this bucket (flat key under bucket dir).
     key = s3_object_key.split("/")[-1]

@@ -65,7 +65,8 @@ Progress and logs:
 - Deploy prints a plan and preflight summary before creating VSIs.
 - VSI create runs in parallel; each node logs status changes, SSH wait, and ready.
 - `-v` / `--verbose` enables DEBUG on the console.
-- `--log-file /path/to/deploy.log` also writes the same stream to a file.
+- `--log-file /path/to/deploy.log` always writes DEBUG (full SSH transcripts) even when the console stays INFO.
+- `--ssh-log summary` (default): one INFO line per remote call on the console. `--ssh-log full`: ruled command/output/exit blocks. Override with `ZYPPER_SSH_LOG=summary|full`.
 
 ```bash
 ceph-zypper deploy \
@@ -74,7 +75,6 @@ ceph-zypper deploy \
   --installer-source local \
   --installer-export /path/to/scale-installers \
   --installer-filename Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install \
-  -v \
   --log-file work/context/my-run/deploy.log
 ```
 

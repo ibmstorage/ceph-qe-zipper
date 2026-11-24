@@ -3,18 +3,39 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shlex
 import threading
 import time
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 logger = logging.getLogger(__name__)
 
 _OUTPUT_RULE = "-" * 72
 _PRIVATE_KEY_BEGIN = re.compile(r"^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----$")
 _PRIVATE_KEY_END = re.compile(r"^-----END [A-Z0-9 ]*PRIVATE KEY-----$")
+_KEYISH_TOKEN = re.compile(r"^[A-Za-z0-9+/=]{16,}$")
+
+SshLogMode = Literal["summary", "full"]
+_SSH_LOG_MODE: SshLogMode = "summary"
+
+
+def set_ssh_log_mode(mode: str) -> None:
+    """``summary`` (default): one-line INFO, full blocks at DEBUG. ``full``: today's INFO blocks."""
+    global _SSH_LOG_MODE
+    normalized = (mode or "summary").strip().lower()
+    if normalized not in {"summary", "full"}:
+        raise ValueError(f"ssh log mode must be summary|full, got {mode!r}")
+    _SSH_LOG_MODE = normalized  # type: ignore[assignment]
+
+
+def get_ssh_log_mode() -> SshLogMode:
+    env = (os.environ.get("ZYPPER_SSH_LOG") or "").strip().lower()
+    if env in {"summary", "full"}:
+        return env  # type: ignore[return-value]
+    return _SSH_LOG_MODE
 
 
 class CommandRunner(Protocol):
@@ -119,7 +140,7 @@ class RecordingRunner:
                 return f"mmces address policy {argv[3] if len(argv) > 3 else ''}\n"
             # CES S3 (mms3) stubs for toolkit unit tests.
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["config", "list"]:
-                return "ALLOW_HTTP : true\n" "ENDPOINT_PORT : 6001\n" "ENDPOINT_SSL_PORT : 6443\n"
+                return "ALLOW_HTTP : true\nENDPOINT_PORT : 6001\nENDPOINT_SSL_PORT : 6443\n"
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["config", "change"]:
                 return "S3 Configuration successfully changed.\n"
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "list"]:
@@ -130,10 +151,22 @@ class RecordingRunner:
                     "Access Key             Secret Key\n"
                     "UNITTESTACCESSKEY12    UNITTESTSECRETKEYVALUE0000000000000001\n"
                 )
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "update"]:
+                return "Account updated successfully\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["account", "delete"]:
+                return "Account deleted successfully\n"
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["bucket", "list"]:
                 return "Name\nzypper-test\n"
             if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["bucket", "create"]:
                 return "Bucket created successfully\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["bucket", "update"]:
+                return "Bucket updated successfully\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["bucket", "delete"]:
+                return "Bucket deleted successfully\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["config", "backup"]:
+                return "Backup created: /tmp/mms3-config-backup.json\n"
+            if len(argv) >= 3 and argv[0].endswith("/mms3") and argv[1:3] == ["config", "restore"]:
+                return "Configuration restored\n"
             return ""
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:
@@ -163,33 +196,59 @@ class ParamikoRunner:
                 "commands must be a non-empty argv list; shell strings are not supported"
             )
         hide_output = secret or argv_reads_private_key(argv)
-        quiet = hide_output or is_probe_argv(argv)
+        housekeeping = is_housekeeping_argv(argv)
+        quiet = hide_output or is_probe_argv(argv) or housekeeping
+        summary = get_ssh_log_mode() == "summary" and not quiet
         display = format_argv_for_log(argv)
-        log = logger.debug if quiet else logger.info
-        log("SSH %s$ %s", host, display)
+        short = format_argv_short(argv)
+        # Full transcript at DEBUG; INFO is one-liner (summary) or full block (full).
+        detail_log = logger.debug
+        console_log = logger.debug if quiet else logger.info
+        detail_log("SSH %s$ %s", host, display)
+        if not summary and not quiet:
+            console_log("SSH %s$ %s", host, display)
         # Real remote command keeps secrets; logs/errors use the redacted display form.
         command = " ".join(shlex.quote(part) for part in argv)
         client = self._connect(host)
         started = time.monotonic()
         try:
             _stdin, stdout, stderr = client.exec_command(command)  # nosec B601
-            if not quiet:
-                log("SSH %s %s", host, _OUTPUT_RULE)
+            stream_to_console = not hide_output and not quiet and not summary
+            if stream_to_console:
+                console_log("SSH %s %s", host, _OUTPUT_RULE)
             out, err = _stream_remote_output(
                 host,
                 stdout,
                 stderr,
                 log_output=not hide_output,
-                log_line=log,
+                log_line=detail_log if (quiet or summary) else console_log,
+                argv=argv,
             )
             exit_status = stdout.channel.recv_exit_status()
             elapsed = time.monotonic() - started
-            if not quiet:
-                log("SSH %s %s", host, _OUTPUT_RULE)
-            log("SSH %s exit=%s (%.1fs)", host, exit_status, elapsed)
+            if stream_to_console:
+                console_log("SSH %s %s", host, _OUTPUT_RULE)
+            detail_log("SSH %s exit=%s (%.1fs)", host, exit_status, elapsed)
             if exit_status != 0:
-                detail = _safe_failure_detail(err or out, hide_output=hide_output)
+                detail = _safe_failure_detail(err or out, hide_output=hide_output, argv=argv)
+                logger.error(
+                    "SSH %s$ %s\n%s\nSSH %s exit=%s (%.1fs)",
+                    host,
+                    display,
+                    _format_failure_transcript(
+                        host, err or out, hide_output=hide_output, argv=argv
+                    ),
+                    host,
+                    exit_status,
+                    elapsed,
+                )
                 raise RuntimeError(f"SSH {host} failed ({exit_status}): {display}\n{detail}")
+            if quiet:
+                detail_log("SSH %s  %s  exit=%s (%.1fs)", host, short, exit_status, elapsed)
+            elif summary:
+                console_log("SSH %s  %s  exit=%s (%.1fs)", host, short, exit_status, elapsed)
+            else:
+                console_log("SSH %s exit=%s (%.1fs)", host, exit_status, elapsed)
             return out
         finally:
             client.close()
@@ -272,6 +331,20 @@ def format_argv_for_log(argv: list[str]) -> str:
     return " ".join(shlex.quote(part) for part in redact_argv(argv))
 
 
+def format_argv_short(argv: list[str]) -> str:
+    """Compact argv for one-line summary logs (basename binary + key args)."""
+    if not argv:
+        return ""
+    parts = list(redact_argv(argv))
+    binary = parts[0].rsplit("/", 1)[-1]
+    rest = parts[1:]
+    # Keep enough context without dumping long paths twice.
+    if len(rest) > 6:
+        rest = rest[:5] + ["…"]
+    rendered = " ".join(shlex.quote(part) for part in rest)
+    return f"{binary} {rendered}".strip()
+
+
 def argv_reads_private_key(argv: list[str]) -> bool:
     """True when argv is reading an OpenSSH private key file (not .pub)."""
     if not argv or argv[0] != "cat":
@@ -302,6 +375,95 @@ def is_probe_argv(argv: list[str]) -> bool:
     return False
 
 
+_HOUSEKEEPING_BINS = frozenset(
+    {
+        "mkdir",
+        "chown",
+        "chmod",
+        "rm",
+        "ls",
+        "stat",
+        "sync",
+        "true",
+        "false",
+    }
+)
+
+
+def is_housekeeping_argv(argv: list[str]) -> bool:
+    """FS prep / cleanup that should not flood the INFO console."""
+    if not argv:
+        return False
+    binary = argv[0].rsplit("/", 1)[-1]
+    if binary in _HOUSEKEEPING_BINS:
+        return True
+    # ``bash -lc`` wrappers used for small FS checks on GPFS clients.
+    if (
+        len(argv) >= 3
+        and argv[0] == "bash"
+        and argv[1] == "-lc"
+        and any(
+            token in argv[2]
+            for token in ("mkdir ", "chown ", "chmod ", "rm ", "sha256sum ", "test -f ", "test -s ")
+        )
+        and "mms3" not in argv[2]
+        and "spectrumscale" not in argv[2]
+    ):
+        return True
+    return False
+
+
+def argv_may_emit_mms3_keys(argv: list[str]) -> bool:
+    """True when remote stdout is likely to include S3 access/secret keys."""
+    if not argv:
+        return False
+    joined = " ".join(argv)
+    if "mms3" not in joined:
+        return False
+    return any(
+        token in joined
+        for token in (
+            "account list",
+            "account create",
+            "account update",
+            "accountList",
+        )
+    )
+
+
+def redact_mms3_keys_in_line(line: str) -> str:
+    """
+    Redact access/secret key tokens from ``mms3 account`` table rows for logs.
+
+    Return value used by callers is never passed through here — only log lines.
+    """
+    bare = line.strip()
+    if not bare:
+        return line
+    lower = bare.lower()
+    if "access key" in lower and "secret key" in lower:
+        return line
+    if set(bare.replace(" ", "").replace("\t", "")) <= {"-"}:
+        return line
+    pieces = re.split(r"(\s+)", line)
+    out: list[str] = []
+    for piece in pieces:
+        if not piece or piece.isspace():
+            out.append(piece)
+            continue
+        if (
+            piece.startswith("/")
+            or piece.isdigit()
+            or (piece.startswith("-") and piece[1:].isdigit())
+        ):
+            out.append(piece)
+        elif _KEYISH_TOKEN.fullmatch(piece):
+            out.append("***")
+        else:
+            out.append(piece)
+    return "".join(out)
+
+
 def redact_remote_line(line: str, *, in_private_key: bool) -> tuple[str | None, bool]:
     """
     Return (log_text_or_None_to_skip, still_in_private_key_block).
@@ -321,23 +483,39 @@ def redact_remote_line(line: str, *, in_private_key: bool) -> tuple[str | None, 
     return (stripped, False)
 
 
-def _safe_failure_detail(text: str, *, hide_output: bool) -> str:
+def _safe_failure_detail(text: str, *, hide_output: bool, argv: list[str] | None = None) -> str:
     if hide_output:
         return "(output redacted)"
-    cleaned = redact_remote_text(text).strip()
+    cleaned = redact_remote_text(text, argv=argv).strip()
     return cleaned or "(no output)"
 
 
-def redact_remote_text(text: str) -> str:
-    """Redact private-key blocks from a multi-line remote blob (errors/tests)."""
+def _format_failure_transcript(
+    host: str, text: str, *, hide_output: bool, argv: list[str] | None = None
+) -> str:
+    if hide_output:
+        return f"{host} | (output redacted)"
+    lines: list[str] = []
+    for raw in redact_remote_text(text, argv=argv).splitlines():
+        if raw.strip():
+            lines.append(f"{host} | {raw}")
+    return "\n".join(lines) if lines else f"{host} | (no output)"
+
+
+def redact_remote_text(text: str, *, argv: list[str] | None = None) -> str:
+    """Redact private-key blocks (and mms3 keys when applicable) from a blob."""
     out: list[str] = []
     in_key = False
+    scrub_mms3 = argv_may_emit_mms3_keys(argv or [])
     for raw in text.splitlines(keepends=True):
         line = raw if raw.endswith("\n") else raw + "\n"
         body = line[:-1]
         shown, in_key = redact_remote_line(body, in_private_key=in_key)
-        if shown is not None:
-            out.append(shown + "\n")
+        if shown is None:
+            continue
+        if scrub_mms3:
+            shown = redact_mms3_keys_in_line(shown)
+        out.append(shown + "\n")
     return "".join(out)
 
 
@@ -348,15 +526,17 @@ def _stream_remote_output(
     *,
     log_output: bool = True,
     log_line: Any = None,
+    argv: list[str] | None = None,
 ) -> tuple[str, str]:
     """
     Stream remote stdout/stderr line-by-line while the command runs.
 
-    Body lines are logged as ``<host> | <line>`` under a begin/end rule from
-    ParamikoRunner so command, output, and exit read as one block. Private key
-    material is never logged.
+    Body lines are logged as ``<host> | <line>``. Private key material and mms3
+    access/secret tokens are never logged. The returned strings are **raw**
+    (unredacted) so callers can parse keys.
     """
     emit = log_line if log_line is not None else logger.info
+    scrub_mms3 = argv_may_emit_mms3_keys(argv or [])
     out_chunks: list[str] = []
     err_chunks: list[str] = []
 
@@ -370,7 +550,8 @@ def _stream_remote_output(
             chunks.append(text)
             shown, in_key = redact_remote_line(text, in_private_key=in_key)
             if log_output and shown is not None:
-                emit("%s | %s", host, shown)
+                logged = redact_mms3_keys_in_line(shown) if scrub_mms3 else shown
+                emit("%s | %s", host, logged)
 
     out_thread = threading.Thread(target=_pump, args=(stdout, out_chunks), daemon=True)
     err_thread = threading.Thread(target=_pump, args=(stderr, err_chunks), daemon=True)

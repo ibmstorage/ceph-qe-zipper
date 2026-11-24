@@ -38,8 +38,8 @@ ceph-zypper teardown \
 
 # Progress: plan + preflight, parallel VSI create, status/SSH wait logs
 # Default reuses matching VSI/IP names (continue). --fresh tears down then recreates.
-# -v for DEBUG; --log-file writes the same stream to disk
-ceph-zypper deploy ... -v --log-file work/context/my-run/deploy.log
+# --log-file always DEBUG (full SSH); --ssh-log summary|full; -v for console DEBUG
+ceph-zypper deploy ... --log-file work/context/my-run/deploy.log
 ceph-zypper deploy ... --fresh
 ```
 

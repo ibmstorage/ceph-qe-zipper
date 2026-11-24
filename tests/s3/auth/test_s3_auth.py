@@ -1,4 +1,9 @@
-"""P0 CES S3 authentication basics."""
+"""P0 CES S3 authentication basics.
+
+Markers: ``auth``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-040 … S3-TC-041 — see ``docs/s3-test-cases.md``.
+Extended negatives live in ``test_s3_auth_extended.py``.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +19,13 @@ pytestmark = [pytest.mark.auth, pytest.mark.ces, pytest.mark.s3, pytest.mark.sca
 
 
 def test_valid_credentials(s3_client, s3_bucket_name: str, s3_object_key: str) -> None:
+    """S3-TC-040: Valid deploy credentials can PutObject.
+
+    Objective: Deploy access/secret authenticate write IO.
+    Prerequisites: Common live S3; writable deploy bucket.
+    Validates: PutObject succeeds for a unique key.
+    Acceptance: No ClientError on PUT; object deleted in finally.
+    """
     put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"ok")
     try:
         assert s3_object_key
@@ -26,6 +38,13 @@ def test_invalid_access_key(
     s3_port: int,
     s3_credentials: tuple[str, str],
 ) -> None:
+    """S3-TC-041: Invalid access key is rejected.
+
+    Objective: Wrong access key cannot ListBuckets.
+    Prerequisites: Common live S3 endpoint; real secret unused with bogus access key.
+    Validates: ListBuckets raises ``ClientError``.
+    Acceptance: Auth failure (not a hang or empty success).
+    """
     _access, secret = s3_credentials
     endpoint = s3_endpoint_urls(ces_addresses, s3_port)[0]
     bad = build_s3_client(

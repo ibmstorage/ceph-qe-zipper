@@ -1,4 +1,8 @@
-"""Customer-like CES S3 end-to-end scenarios."""
+"""Customer-like CES S3 end-to-end scenarios.
+
+Markers: ``e2e``, ``ces``, ``s3``, ``scale`` (isolation smoke also ``auth``).
+TC range: S3-TC-020 … S3-TC-021 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +25,13 @@ def test_e2e_app_object_store_happy_path(
     s3_account_name: str,
     s3_object_key: str,
 ) -> None:
-    """Account+bucket from deploy → put dataset → get+hash → list → delete."""
+    """S3-TC-020: App object-store happy path.
+
+    Objective: Deploy account/bucket supports a customer-like put → verify → list → delete flow.
+    Prerequisites: Common live S3; deploy ``s3_account_name`` non-empty.
+    Validates: SHA-256 match; key listed under ``e2e/app/`` then absent after delete.
+    Acceptance: All asserts pass; key removed from prefix listing.
+    """
     assert s3_account_name
     key = f"e2e/app/{s3_object_key}"
     body = b"customer-dataset-" + b"\x00\xff" * 1024
@@ -41,7 +51,13 @@ def test_e2e_multi_account_isolation_smoke(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """Primary account can use its bucket (isolation deep-dive lives in accounts suite)."""
+    """S3-TC-021: Primary tenant can use its own bucket (smoke).
+
+    Objective: Primary deploy account reads/writes its bucket (deep isolation is S3-TC-052).
+    Prerequisites: Common live S3.
+    Validates: GET == PUT body under ``e2e/tenant/``.
+    Acceptance: Round-trip succeeds; object deleted in finally.
+    """
     key = f"e2e/tenant/{s3_object_key}"
     put_object_bytes(s3_client, s3_bucket_name, key, b"tenant-a")
     try:

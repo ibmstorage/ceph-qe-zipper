@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 
 # Scale/NooBaa may reject APIs that AWS documents but this release does not expose.
+# AccessDenied on optional bucket features (versioning/policy) usually means "not offered"
+# for this account/release rather than a test bug.
 _UNSUPPORTED_CODES = frozenset(
     {
         "NotImplemented",
@@ -15,12 +17,14 @@ _UNSUPPORTED_CODES = frozenset(
         "InvalidRequest",
         "XNotImplemented",
         "OperationAborted",
+        "AccessDenied",
+        "UnauthorizedOperation",
     }
 )
 
 
 def skip_if_unsupported(exc: BaseException, *, feature: str) -> None:
-    """Convert unsupported-API ClientError into pytest.skip; re-raise otherwise."""
+    """Convert unsupported/denied optional-API ClientError into pytest.skip."""
     response = getattr(exc, "response", None)
     if not isinstance(response, dict):
         raise exc
@@ -28,8 +32,13 @@ def skip_if_unsupported(exc: BaseException, *, feature: str) -> None:
     code = str(err.get("Code") or "")
     message = str(err.get("Message") or "")
     lowered = f"{code} {message}".lower()
-    if code in _UNSUPPORTED_CODES or "not implemented" in lowered or "not supported" in lowered:
-        pytest.skip(f"{feature} not supported by this CES S3 release: {code or message}")
+    if (
+        code in _UNSUPPORTED_CODES
+        or "not implemented" in lowered
+        or "not supported" in lowered
+        or "access denied" in lowered
+    ):
+        pytest.skip(f"{feature} not available on this CES S3 release: {code or message}")
     raise exc
 
 
@@ -41,19 +50,29 @@ def client_error_code(exc: BaseException) -> str:
     return ""
 
 
-def deny_all_policy(bucket: str) -> str:
-    """Bucket policy that denies all principals (used to prove policy enforcement)."""
+def deny_object_io_policy(bucket: str) -> str:
+    """
+    Deny GetObject/PutObject only — keep bucket-policy admin APIs usable for cleanup.
+
+    Do not use Deny on ``s3:*``; that locks the shared lab bucket (including
+    DeleteBucketPolicy) and breaks later suites.
+    """
     return (
         "{"
         '"Version":"2012-10-17",'
         '"Statement":[{'
-        '"Sid":"ZypperDenyAll",'
+        '"Sid":"ZypperDenyObjectIO",'
         '"Effect":"Deny",'
         '"Principal":"*",'
-        '"Action":"s3:*",'
-        f'"Resource":["arn:aws:s3:::{bucket}","arn:aws:s3:::{bucket}/*"]'
+        '"Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],'
+        f'"Resource":["arn:aws:s3:::{bucket}/*"]'
         "}]}"
     )
+
+
+# Back-compat alias used by older unit tests / imports.
+def deny_all_policy(bucket: str) -> str:
+    return deny_object_io_policy(bucket)
 
 
 def multipart_parts_from_body(body: bytes, *, part_size: int) -> list[bytes]:

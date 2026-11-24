@@ -1,4 +1,8 @@
-"""Validate CES S3 over both HTTP (:6001) and HTTPS (:6443)."""
+"""CES S3 transport: HTTP (:6001) and HTTPS (:6443).
+
+Markers: ``security``, ``sanity``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-030 … S3-TC-031 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -59,7 +63,13 @@ def test_http_put_get(
     s3_object_key: str,
     s3_manifest: dict[str, Any],
 ) -> None:
-    """HTTP on ENDPOINT_PORT (lab requires ALLOW_HTTP=true)."""
+    """S3-TC-030: HTTP put/get on ENDPOINT_PORT.
+
+    Objective: Lab HTTP path works when ALLOW_HTTP=true.
+    Prerequisites: Common live S3; ``s3_manifest.allow_http`` is not false (else skip).
+    Validates: Body + SHA-256 match; client endpoint uses ``http://``.
+    Acceptance: Round-trip succeeds on :6001 (or configured HTTP port); object deleted.
+    """
     if s3_manifest.get("allow_http") is False:
         pytest.skip("ALLOW_HTTP is false; enable HTTP or use the HTTPS transport test")
     access_key, secret_key = s3_credentials
@@ -84,7 +94,13 @@ def test_https_put_get(
     s3_object_key: str,
     s3_manifest: dict[str, Any],
 ) -> None:
-    """HTTPS on ENDPOINT_SSL_PORT (default 6443; self-signed certs not verified)."""
+    """S3-TC-031: HTTPS put/get on ENDPOINT_SSL_PORT.
+
+    Objective: TLS endpoint serves authenticated object IO (lab: verify SSL disabled).
+    Prerequisites: Common live S3; SSL port in manifest (default 6443).
+    Validates: Body + SHA-256 match; client endpoint uses ``https://``.
+    Acceptance: Round-trip succeeds; object deleted.
+    """
     access_key, secret_key = s3_credentials
     ssl_port = int(s3_manifest.get("ssl_port") or S3_DEFAULT_SSL_PORT)
     body = b"https-transport-" + s3_object_key.encode()

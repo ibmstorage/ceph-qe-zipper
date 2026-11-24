@@ -23,10 +23,8 @@ class S3AccountKeys:
 def parse_mms3_access_secret(output: str, *, account_name: str = "") -> S3AccountKeys:
     """Extract Access Key / Secret Key pair from ``mms3 account create|list`` text."""
     text = output or ""
-    # Prefer a line that also mentions the account when listing many.
     for line in text.splitlines():
         if account_name and account_name not in line and "Access" not in line:
-            # Still allow key lines that are only the two tokens.
             pass
         match = _ACCESS_SECRET.search(line)
         if match:
@@ -87,39 +85,98 @@ class MmS3:
             self._binary,
         )
 
-    def account_list(self, account_name: str = "") -> str:
+    def config_backup(self) -> str:
+        return _invoke(
+            self._runner,
+            self._host,
+            [self._binary, "config", "backup"],
+            self._binary,
+        )
+
+    def config_restore(self, backup_file: str) -> str:
+        if not backup_file:
+            raise UnsupportedScaleCommand("mms3 config restore requires a backup file path")
+        return _invoke(
+            self._runner,
+            self._host,
+            [self._binary, "config", "restore", backup_file],
+            self._binary,
+        )
+
+    def account_list(
+        self,
+        account_name: str = "",
+        *,
+        uid: int | None = None,
+        gid: int | None = None,
+    ) -> str:
         argv = [self._binary, "account", "list"]
         if account_name:
             argv.append(account_name)
+        elif uid is not None and gid is not None:
+            argv.append(f"{uid}:{gid}")
         return _invoke(self._runner, self._host, argv, self._binary)
 
     def account_create(
         self,
         account_name: str,
         *,
-        uid: int,
-        gid: int,
-        new_buckets_path: str,
+        uid: int | None = None,
+        gid: int | None = None,
+        new_buckets_path: str | None = None,
+        access_key: str | None = None,
+        secret_key: str | None = None,
+        user_name: str | None = None,
     ) -> str:
-        if not account_name or not new_buckets_path.startswith("/"):
-            raise UnsupportedScaleCommand("mms3 account create requires name and absolute path")
-        return _invoke(
-            self._runner,
-            self._host,
-            [
-                self._binary,
-                "account",
-                "create",
-                account_name,
-                "--uid",
-                str(uid),
-                "--gid",
-                str(gid),
-                "--newBucketsPath",
-                new_buckets_path,
-            ],
-            self._binary,
-        )
+        """
+        Create an S3 account.
+
+        Pass only the flags required for the scenario. Callers that omit required
+        fields (negative tests) still go through argv so ``mms3`` can reject them.
+        """
+        if not account_name:
+            raise UnsupportedScaleCommand("mms3 account create requires an account name")
+        argv = [self._binary, "account", "create", account_name]
+        if user_name:
+            argv.extend(["--userName", user_name])
+        if uid is not None:
+            argv.extend(["--uid", str(uid)])
+        if gid is not None:
+            argv.extend(["--gid", str(gid)])
+        if new_buckets_path is not None:
+            argv.extend(["--newBucketsPath", new_buckets_path])
+        if access_key is not None:
+            argv.extend(["--accessKey", access_key])
+        if secret_key is not None:
+            argv.extend(["--secretKey", secret_key])
+        return _invoke(self._runner, self._host, argv, self._binary)
+
+    def account_update(
+        self,
+        account_name: str,
+        *,
+        access_key: str | None = None,
+        secret_key: str | None = None,
+        new_buckets_path: str | None = None,
+        reset_key: bool = False,
+        force: bool = False,
+    ) -> str:
+        if not account_name:
+            raise UnsupportedScaleCommand("mms3 account update requires an account name")
+        argv = [self._binary, "account", "update", account_name]
+        if access_key is not None:
+            argv.append(f"--accessKey={access_key}")
+        if secret_key is not None:
+            argv.append(f"--secretKey={secret_key}")
+        if new_buckets_path is not None:
+            argv.append(f"--newBucketsPath={new_buckets_path}")
+        if reset_key:
+            argv.append("--resetKey")
+        if force:
+            argv.append("--force")
+        if len(argv) == 4:
+            raise UnsupportedScaleCommand("mms3 account update requires at least one change flag")
+        return _invoke(self._runner, self._host, argv, self._binary)
 
     def account_delete(self, account_name: str) -> str:
         if not account_name:
@@ -164,12 +221,33 @@ class MmS3:
             self._binary,
         )
 
-    def bucket_delete(self, bucket_name: str) -> str:
+    def bucket_update(
+        self,
+        bucket_name: str,
+        *,
+        filesystem_path: str,
+        force: bool = False,
+    ) -> str:
+        if not bucket_name or not filesystem_path.startswith("/"):
+            raise UnsupportedScaleCommand(
+                "mms3 bucket update requires name and absolute filesystem path"
+            )
+        argv = [
+            self._binary,
+            "bucket",
+            "update",
+            bucket_name,
+            "--filesystemPath",
+            filesystem_path,
+        ]
+        if force:
+            argv.append("--force")
+        return _invoke(self._runner, self._host, argv, self._binary)
+
+    def bucket_delete(self, bucket_name: str, *, force: bool = False) -> str:
         if not bucket_name:
             raise UnsupportedScaleCommand("mms3 bucket delete requires a bucket name")
-        return _invoke(
-            self._runner,
-            self._host,
-            [self._binary, "bucket", "delete", bucket_name],
-            self._binary,
-        )
+        argv = [self._binary, "bucket", "delete", bucket_name]
+        if force:
+            argv.append("--force")
+        return _invoke(self._runner, self._host, argv, self._binary)

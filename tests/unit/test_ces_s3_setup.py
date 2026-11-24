@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import pytest
+
 from helpers.ssh import RecordingRunner
 from tests.unit.test_toolkit import _fill
 from workflows.scale.ces_s3_setup import (
     account_exists,
     bucket_exists,
+    ensure_fresh_ephemeral_s3_path,
+    is_ephemeral_s3_path,
     parse_s3_config,
     parse_s3_port,
+    remove_ephemeral_s3_tree,
     setup_ces_s3,
 )
 
@@ -38,6 +43,29 @@ def test_account_and_bucket_exists_helpers() -> None:
     assert account_exists("Name\nzypper-s3\n", "zypper-s3")
     assert not account_exists("Name\nother\n", "zypper-s3")
     assert bucket_exists("Name\nzypper-test\n", "zypper-test")
+
+
+def test_ephemeral_s3_path_markers() -> None:
+    assert is_ephemeral_s3_path("/ibm/fs/s3-acc/abcd1234")
+    assert is_ephemeral_s3_path("/ibm/fs/s3-scale/run1/zyp-sc-0")
+    assert is_ephemeral_s3_path("/ibm/fs/s3-iso-deadbeef01")
+    assert not is_ephemeral_s3_path("/ibm/fs/s3")
+    assert not is_ephemeral_s3_path("/ibm/fs/s3/zypper-test")
+    assert not is_ephemeral_s3_path("/tmp/evil")
+
+
+def test_remove_ephemeral_refuses_deploy_root() -> None:
+    runner = RecordingRunner()
+    with pytest.raises(ValueError, match="non-ephemeral"):
+        remove_ephemeral_s3_tree(runner, "10.0.0.1", "/ibm/fs/s3/zypper-test")
+    assert runner.calls == []
+
+
+def test_ensure_fresh_ephemeral_removes_tree() -> None:
+    runner = RecordingRunner()
+    path = "/ibm/fs/s3-scale/run99/zyp-sc-0"
+    ensure_fresh_ephemeral_s3_path(runner, "10.0.0.1", path)
+    assert any(call[1][:2] == ["rm", "-rf"] and path in call[1] for call in runner.calls)
 
 
 def test_setup_ces_s3_idempotent_when_listed() -> None:

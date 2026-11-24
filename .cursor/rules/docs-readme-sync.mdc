@@ -17,7 +17,7 @@ Prefer updating docs in the same edit set as the code. Incomplete docs block the
 | `library/` | `library/README.md` |
 | `workflows/` | `workflows/README.md` |
 | `tests/` | `tests/README.md` |
-| `tests/s3/` | `docs/s3-test-coverage.md` (plan ID ↔ pytest name) |
+| `tests/s3/` | `docs/s3-test-cases/` suite manuals (full commands + validation) + matching pytest docstrings, `tests/s3/README.md`, `docs/s3-test-coverage.md`, `docs/s3-ces-s3-inventory.md` when porting ces_s3 cases |
 | CLI, install, quickstart | root `README.md`, `docs/getting-started.md` |
 | Layers or `work/` layout | `MODULES.md` |
 | Scale install / toolkit | `docs/scale-install.md` |

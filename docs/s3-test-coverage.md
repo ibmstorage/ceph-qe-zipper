@@ -3,9 +3,19 @@
 Live suites: `tests/s3/`. Pytest **names describe behavior**; plan IDs are for
 traceability only (reference: *S3 test plan for IBM Storage Scale*).
 
-**Status legend:** `built` · `partial` · `pending` · `skip-if-unsupported` (API may be absent on this Scale release).
+| Doc | Use |
+|-----|-----|
+| **[s3-test-cases/](s3-test-cases/README.md)** | **Manual TC manuals** — full commands, expected results, validation, acceptance, cleanup |
+| [s3-ces-s3-inventory.md](s3-ces-s3-inventory.md) | External `ces_s3` method → zypper mapping (`pending` until ported) |
+| This file | Plan-ID ↔ pytest status tracker |
 
-Update this file in the **same change** as any new/removed S3 live test.
+**Status legend:** `built` · `partial` · `pending` · `gated` / `skip-if-unsupported` (API or topology absent).
+
+**Validation rules (required):** arrange ephemeral resources → act via `library/` → assert content hash and/or list membership and/or expected error and/or config value → `finally` cleanup (and config restore when mutated). Smoke-only (no assert beyond “no exception”) is not done.
+
+**Dual-plane (CES S3 on Scale):** client S3 API success alone is incomplete. Manual manuals require Scale-side checks (`mms3` / `mmces` / GPFS object hash + uid:gid) — see [s3-test-cases/00b-scale-cluster-validation.md](s3-test-cases/00b-scale-cluster-validation.md). Automated multiprotocol + account admin suites already hit Scale; expanding FS cross-checks into more API suites is follow-on work.
+
+Update **this file**, the matching suite file under [s3-test-cases/](s3-test-cases/README.md), **and** the inventory (when ces_s3-mapped) in the **same change** as any new/removed S3 live test.
 
 Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` (via auth+security), `multiprotocol`, `concurrency`, `versioning`, `lifecycle`, `performance`, `e2e`, `load`, `gpfs`, `tier1`, `ha`.
 
@@ -87,7 +97,7 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-310 | built | `test_authorized_write_still_works` | Owner write still allowed |
 | S3-311 | pending | — | Credential revocation via mms3 |
 
-### Accounts — `tests/s3/accounts/test_s3_accounts.py` (Scale `mms3`)
+### Accounts — `tests/s3/accounts/` (Scale `mms3`)
 
 | Plan ID(s) | Status | Pytest | Evaluates |
 |------------|--------|--------|-----------|
@@ -95,13 +105,14 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-A04 | built | `test_account_keys_work_for_api` | Keys usable for put/get |
 | S3-A05,A06 / S3-012 | built | `test_second_account_isolation` | Second account cannot write primary bucket |
 | S3-A20,A21 | built | `test_account_scale_n` (`load`) | N ephemeral accounts/buckets + put |
+| ces_s3 S3acc* (batch) | partial | `test_s3_account_admin.py` | Create/list/delete/IO, negatives, key+path update — see inventory for per-id status |
 
 ### Bucket policy — `tests/s3/policy/test_s3_bucket_policy.py` *(new)*
 
 | Plan ID(s) | Status | Pytest | Evaluates |
 |------------|--------|--------|-----------|
-| S3-312 | built / skip-if-unsupported | `test_bucket_policy_deny_blocks_then_allow_after_delete` | Deny policy blocks Get; delete restores |
-| S3-313…315 | built / skip-if-unsupported | `test_bucket_policy_put_get_delete` | Put/Get/DeleteBucketPolicy |
+| S3-312 | built / skip-if-unsupported | `test_bucket_policy_deny_blocks_then_allow_after_delete` | Object Get/Put Deny blocks Get; delete restores (never Deny `s3:*`) |
+| S3-313…315 | built / skip-if-unsupported | `test_bucket_policy_put_get_delete` | Put/Get/DeleteBucketPolicy; AccessDenied → skip |
 
 ### Security / transport — `tests/s3/security/test_s3_transport.py`
 
@@ -135,8 +146,8 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 
 | Plan ID(s) | Status | Pytest | Evaluates |
 |------------|--------|--------|-----------|
-| Enable + list | built / skip-if-unsupported | `test_enable_versioning_and_list_versions` | Enable, two PUTs, ListObjectVersions, current GET |
-| Suspend | built / skip-if-unsupported | `test_suspend_versioning` | Suspend after enable |
+| Enable + list | built / skip-if-unsupported | `test_enable_versioning_and_list_versions` | Enable, two PUTs, ListObjectVersions; AccessDenied → skip |
+| Suspend | built / skip-if-unsupported | `test_suspend_versioning` | Suspend after enable; AccessDenied → skip |
 | Delete marker / get-by-versionId | pending | — | Deep version ops |
 
 ### Lifecycle — `tests/s3/lifecycle/test_s3_lifecycle.py` *(new)*

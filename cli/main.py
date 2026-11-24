@@ -15,7 +15,7 @@ from helpers.logging_setup import configure_logging
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    configure_logging(verbose=args.verbose, log_file=args.log_file)
+    configure_logging(verbose=args.verbose, log_file=args.log_file, ssh_log=args.ssh_log)
     if args.command == "deploy":
         return _deploy(args)
     if args.command == "teardown":

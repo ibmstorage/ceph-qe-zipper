@@ -1,4 +1,9 @@
-"""Object versioning coverage (plan S3-701 …) when supported by CES S3."""
+"""Object versioning when supported by CES S3 (gated).
+
+Markers: ``versioning``, ``tier1``, ``ces``, ``s3``, ``scale``.
+TC range: S3-TC-110 … S3-TC-111 — see ``docs/s3-test-cases.md``.
+AccessDenied / NotImplemented → skip.
+"""
 
 from __future__ import annotations
 
@@ -25,7 +30,13 @@ def test_enable_versioning_and_list_versions(
     s3_bucket_name: str,
     s3_object_key: str,
 ) -> None:
-    """Enable versioning, upload two versions, list both, read current."""
+    """S3-TC-110: Enable versioning, two PUTs, list versions, read current.
+
+    Objective: When supported, versioning retains multiple versions of a key.
+    Prerequisites: Common live S3; PutBucketVersioning allowed (else skip).
+    Validates: Status Enabled; current GET == v2; ListObjectVersions has >= 2 entries.
+    Acceptance: Asserts pass or skip if AccessDenied/unsupported; best-effort suspend/cleanup.
+    """
     try:
         put_bucket_versioning(s3_client, s3_bucket_name, "Enabled")
     except ClientError as exc:
@@ -55,7 +66,13 @@ def test_suspend_versioning(
     s3_client,
     s3_bucket_name: str,
 ) -> None:
-    """Suspend versioning after enable (when API is available)."""
+    """S3-TC-111: Suspend versioning after enable.
+
+    Objective: Bucket versioning status can move Enabled → Suspended.
+    Prerequisites: Common live S3; PutBucketVersioning allowed (else skip).
+    Validates: GetBucketVersioning Status == Suspended.
+    Acceptance: Status assert or skip if enable unsupported.
+    """
     try:
         put_bucket_versioning(s3_client, s3_bucket_name, "Enabled")
     except ClientError as exc:

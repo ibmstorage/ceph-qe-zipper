@@ -32,12 +32,14 @@ def test_mms3_account_and_bucket_argv() -> None:
         new_buckets_path="/ibm/scale_volume/s3",
     )
     s3.account_list("zypper-s3")
+    s3.account_update("zypper-s3", access_key="NEWACCESSKEY000001", secret_key="newsecret")
     s3.bucket_create(
         "zypper-test",
         account_name="zypper-s3",
         filesystem_path="/ibm/scale_volume/s3/zypper-test",
     )
     s3.bucket_list()
+    s3.bucket_update("zypper-test", filesystem_path="/ibm/scale_volume/s3/zypper-test2", force=True)
     s3.bucket_delete("zypper-test")
     s3.account_delete("zypper-s3")
     assert runner.calls[0][1] == ["/usr/lpp/mmfs/bin/mms3", "config", "list"]
@@ -59,5 +61,15 @@ def test_mms3_account_and_bucket_argv() -> None:
         "--newBucketsPath",
         "/ibm/scale_volume/s3",
     ]
+    assert runner.calls[4][1][:4] == [
+        "/usr/lpp/mmfs/bin/mms3",
+        "account",
+        "update",
+        "zypper-s3",
+    ]
     with pytest.raises(UnsupportedScaleCommand):
-        MmS3(runner, "h").account_create("x", uid=1, gid=1, new_buckets_path="relative")
+        MmS3(runner, "h").account_create("")
+    with pytest.raises(UnsupportedScaleCommand):
+        s3.bucket_create("b", account_name="a", filesystem_path="relative")
+    with pytest.raises(UnsupportedScaleCommand):
+        s3.account_update("zypper-s3")

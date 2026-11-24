@@ -1,4 +1,8 @@
-"""Bucket lifecycle configuration (plan lifecycle CRUD; expire is async/manual)."""
+"""Bucket lifecycle configuration CRUD (expire wait is out of scope).
+
+Markers: ``lifecycle``, ``tier1``, ``ces``, ``s3``, ``scale``.
+TC: S3-TC-120 — see ``docs/s3-test-cases.md``.
+"""
 
 from __future__ import annotations
 
@@ -20,7 +24,13 @@ pytestmark = [
 
 
 def test_lifecycle_put_get_delete(s3_client, s3_bucket_name: str) -> None:
-    """Configure a simple expiration rule, read it back, then delete."""
+    """S3-TC-120: Lifecycle rule put / get / delete.
+
+    Objective: Bucket lifecycle configuration CRUD for a simple expiration rule.
+    Prerequisites: Common live S3; PutBucketLifecycleConfiguration supported (else skip).
+    Validates: Get returns rule ID ``zypper-expire-prefix``; delete succeeds.
+    Acceptance: CRUD complete; does not wait for actual object expiry.
+    """
     rules = [
         {
             "ID": "zypper-expire-prefix",

@@ -32,7 +32,9 @@ def test_multipart_parts_helpers() -> None:
     ]
 
 
-def test_deny_all_policy_mentions_bucket() -> None:
+def test_deny_object_io_policy_mentions_bucket() -> None:
     text = deny_all_policy("zypper-test")
     assert "zypper-test" in text
     assert "Deny" in text
+    assert "GetObject" in text
+    assert "s3:*" not in text  # must not lock DeleteBucketPolicy on shared buckets

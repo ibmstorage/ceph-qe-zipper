@@ -53,4 +53,4 @@ Running command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 … on 10.243.3
   exit: 0 (5.2s)
 ```
 
-There is no SSH START/END chrome. `--ssh-log full` streams stdout/stderr live after the same announce line. Failures use the same shape at ERROR. Path probes and housekeeping stay at DEBUG. Private-key PEM and `mms3 account` key tokens are redacted in logs only. Pytest wraps each case with `TEST START` / `TEST END [PASSED|FAILED|SKIPPED]`. `ceph-zypper run-tests` turns on `--log-cli-level=INFO` so those banners (and step/SSH/S3 INFO) appear live without needing `-s`.
+There is no SSH START/END chrome. `--ssh-log full` streams stdout/stderr live after the same announce line. Failures use the same shape at ERROR. Path probes and housekeeping stay at DEBUG. Private-key PEM and `mms3 account` key tokens are redacted in logs only. Pytest wraps each case with `TEST START` / `TEST END [PASSED|FAILED|SKIPPED]`. `ceph-zypper run-tests` defaults to `-s` so those banners (and step/SSH/S3 INFO) print once in our format—avoid `--log-cli-level` (it doubles every line).

@@ -65,8 +65,14 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-006–011 (names) | built / skip-if-unsupported | `test_bucket_name_validation` | Valid CreateBucket + invalid DNS names rejected |
 | S3-118 (keys) | built | `test_object_key_name_validation` | Safe/special keys round-trip; empty key rejected |
 | Conditional delete | built / skip-if-unsupported | `test_conditional_delete_if_match` | DeleteObject IfMatch wrong/right ETag |
+| Metadata | built | `test_put_get_user_metadata` | Put Metadata → Head Metadata |
+| Content-Type | built | `test_put_get_content_type` | ContentType round-trip via Head |
+| Object tagging | built / skip-if-unsupported | `test_object_tagging_put_get_delete` | Put/Get/Delete object tags |
+| Missing key | built | `test_get_and_head_missing_object` | Get/Head missing → ClientError |
+| Sized puts | built | `test_put_get_multiple_object_sizes` | 1 B … 1 MiB SHA-256 + ContentLength |
+| List MaxKeys | built | `test_list_objects_respects_max_keys` | MaxKeys=2 caps page; full list = 5 |
 
-*(TC-007…009 / 015–016 live in the same sanity module `test_s3_io.py`.)*
+*(Extra IO TCs live in the same sanity module `test_s3_io.py`.)*
 
 ### Integrity — `tests/s3/integrity/test_s3_integrity.py`
 
@@ -77,6 +83,7 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-106,107 | built | `test_large_object` | ~8 MiB integrity |
 | S3-108,109 | built | `test_overwrite_object` | Overwrite same key; new content wins |
 | ChecksumAlgorithm | built / skip-if-unsupported | `test_put_with_checksum_algorithm_sha256` | Put with ChecksumAlgorithm=SHA256 |
+| Unicode + copy overwrite | built | `test_unicode_body_and_copy_overwrite` | UTF-8 body; CopyObject replaces dest |
 
 ### Multipart — `tests/s3/multipart/test_s3_multipart.py` *(new)*
 
@@ -193,7 +200,7 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | Area | Plan IDs / topics | Next step |
 |------|-------------------|-----------|
 | Bucket CRUD | remaining create/delete edge cases | Expand beyond name validation |
-| Object API extras | S3-116,119–125 | Tagging, metadata, content-type |
+| Object API extras | remaining edge cases | SSE headers, website, inventory (if ever exposed) |
 | Lifecycle expire | actual expire wait | Async expire still pending (CRUD already built) |
 | Load M×N | S3 load marker | Optional dedicated job (not every deploy) |
 | Auth deep | S3-309,311 | Read-only account; revoke keys via `mms3` |

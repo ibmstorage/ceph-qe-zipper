@@ -1,8 +1,8 @@
-# Sanity — S3-TC-001 … S3-TC-009, S3-TC-015 … S3-TC-016
+# Sanity — S3-TC-001 … S3-TC-009, S3-TC-015 … S3-TC-019, S3-TC-023 … S3-TC-025
 
 **Pytest:** `tests/s3/sanity/test_s3_io.py`
 **Prerequisites:** [00-common-setup.md](00-common-setup.md) + [00b-scale-cluster-validation.md](00b-scale-cluster-validation.md) helpers loaded.
-**Source note:** TC-007…009 / 015–016 borrow behaviors from ceph-qe-scripts `rgw/v2` / `aws` (byte-range, listing, naming, conditional delete) reimplemented for CES S3 on Scale.
+**Source note:** Extra IO TCs (metadata, Content-Type, tagging, sizes, MaxKeys, missing key) plus RGW-inspired range/listing/naming.
 
 ```bash
 export KEY="sanity-$(date +%s)-$$"
@@ -492,8 +492,40 @@ rm -f /tmp/s3-tc-010.*
 
 ### Steps
 
-Put object → Head ETag → Delete with wrong IfMatch (expect fail) → Delete with matching IfTag → GET fails.
+Put object → Head ETag → Delete with wrong IfMatch (expect fail) → Delete with matching IfMatch → GET fails.
 
 ### Acceptance
 
 Precondition delete works when CES supports it; otherwise SKIP.
+
+---
+
+## S3-TC-017 — User metadata
+
+| **Automated** | `test_put_get_user_metadata` |
+| Put with `Metadata={color,owner}` → Head Metadata matches; GET body ok.
+
+## S3-TC-018 — Content-Type
+
+| **Automated** | `test_put_get_content_type` |
+| Put `ContentType=text/plain` → Head ContentType starts with `text/plain`.
+
+## S3-TC-019 — Object tagging
+
+| **Automated** | `test_object_tagging_put_get_delete` |
+| Put/Get/Delete object tags; skip if tagging unsupported.
+
+## S3-TC-023 — Missing Get/Head
+
+| **Automated** | `test_get_and_head_missing_object` |
+| GetObject and HeadObject on absent key → ClientError.
+
+## S3-TC-024 — Multiple object sizes
+
+| **Automated** | `test_put_get_multiple_object_sizes` |
+| 1 B, 1 KiB, 64 KiB, 1 MiB: SHA-256 + ContentLength.
+
+## S3-TC-025 — List MaxKeys
+
+| **Automated** | `test_list_objects_respects_max_keys` |
+| Five keys; `MaxKeys=2` returns ≤2; full prefix list = 5.

@@ -1,4 +1,4 @@
-# Integrity — S3-TC-010 … S3-TC-013
+# Integrity — S3-TC-010 … S3-TC-014, S3-TC-026
 
 **Pytest:** `tests/s3/integrity/test_s3_integrity.py`
 **Prerequisites:** [00-common-setup.md](00-common-setup.md) + [00b-scale-cluster-validation.md](00b-scale-cluster-validation.md).
@@ -170,3 +170,15 @@ Latest writer wins; digests match second body.
 s3api delete-object --bucket "${S3_BUCKET}" --key "${KEY}" 2>/dev/null || true
 rm -f /tmp/s3-tc-013.a /tmp/s3-tc-013.b /tmp/s3-tc-013.got
 ```
+
+---
+
+## S3-TC-014 — PutObject ChecksumAlgorithm=SHA256
+
+| **Automated** | `test_put_with_checksum_algorithm_sha256` |
+| Put with checksum algorithm → GET body matches; skip if unsupported.
+
+## S3-TC-026 — UTF-8 body + CopyObject overwrite
+
+| **Automated** | `test_unicode_body_and_copy_overwrite` |
+| Unicode PUT/GET; copy onto existing dest replaces old bytes.

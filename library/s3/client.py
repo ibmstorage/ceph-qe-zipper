@@ -113,15 +113,47 @@ def head_object(
     return dict(client.head_object(**kwargs))
 
 
-def list_objects(client: Any, bucket: str, *, prefix: str = "") -> list[str]:
-    logger.info("S3 ListObjects s3://%s prefix=%r", bucket, prefix)
+def list_objects(
+    client: Any,
+    bucket: str,
+    *,
+    prefix: str = "",
+    max_keys: int | None = None,
+) -> list[str]:
+    logger.info(
+        "S3 ListObjects s3://%s prefix=%r max_keys=%s",
+        bucket,
+        prefix,
+        max_keys,
+    )
     kwargs: dict[str, Any] = {"Bucket": bucket}
     if prefix:
         kwargs["Prefix"] = prefix
+    if max_keys is not None:
+        kwargs["MaxKeys"] = max_keys
     resp = client.list_objects_v2(**kwargs)
     keys = [str(item["Key"]) for item in resp.get("Contents") or []]
     logger.info("S3 ListObjects s3://%s -> %s key(s)", bucket, len(keys))
     return keys
+
+
+def put_object_tagging(client: Any, bucket: str, key: str, tags: dict[str, str]) -> None:
+    tag_set = [{"Key": str(name), "Value": str(value)} for name, value in tags.items()]
+    logger.info("S3 PutObjectTagging s3://%s/%s (%s tags)", bucket, key, len(tag_set))
+    client.put_object_tagging(Bucket=bucket, Key=key, Tagging={"TagSet": tag_set})
+
+
+def get_object_tagging(client: Any, bucket: str, key: str) -> dict[str, str]:
+    logger.info("S3 GetObjectTagging s3://%s/%s", bucket, key)
+    resp = client.get_object_tagging(Bucket=bucket, Key=key)
+    return {
+        str(item["Key"]): str(item["Value"]) for item in (resp.get("TagSet") or []) if "Key" in item
+    }
+
+
+def delete_object_tagging(client: Any, bucket: str, key: str) -> None:
+    logger.info("S3 DeleteObjectTagging s3://%s/%s", bucket, key)
+    client.delete_object_tagging(Bucket=bucket, Key=key)
 
 
 def list_objects_delimited(

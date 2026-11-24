@@ -8,8 +8,8 @@ output, and pass/fail checks without reading pytest source.
 |----------|----------|
 | **[00-common-setup.md](00-common-setup.md)** | Lab deploy, env vars, `mms3` key fetch, AWS CLI aliases, FS ownership, cleanup rules |
 | **[00b-scale-cluster-validation.md](00b-scale-cluster-validation.md)** | **Required** dual-plane checks: client S3 API **and** Scale (`mms3` / `mmces` / GPFS object hash + ownership) |
-| [01-sanity.md](01-sanity.md) | S3-TC-001 … 009, 015 … 016 |
-| [02-integrity.md](02-integrity.md) | S3-TC-010 … 013 |
+| [01-sanity.md](01-sanity.md) | S3-TC-001 … 009, 015 … 019, 023 … 025 |
+| [02-integrity.md](02-integrity.md) | S3-TC-010 … 014, 026 |
 | [03-e2e.md](03-e2e.md) | S3-TC-020 … 021 |
 | [04-transport.md](04-transport.md) | S3-TC-030 … 031 |
 | [05-auth.md](05-auth.md) | S3-TC-040 … 046 |
@@ -65,7 +65,13 @@ See [00b-scale-cluster-validation.md](00b-scale-cluster-validation.md). Object T
 | S3-TC-009 | [01-sanity](01-sanity.md) | Bucket name validation |
 | S3-TC-015 | [01-sanity](01-sanity.md) | Object key name validation |
 | S3-TC-016 | [01-sanity](01-sanity.md) | Conditional DeleteObject IfMatch |
-| S3-TC-010…014 | [02-integrity](02-integrity.md) | Integrity |
+| S3-TC-017 | [01-sanity](01-sanity.md) | User metadata |
+| S3-TC-018 | [01-sanity](01-sanity.md) | Content-Type |
+| S3-TC-019 | [01-sanity](01-sanity.md) | Object tagging |
+| S3-TC-023 | [01-sanity](01-sanity.md) | Missing Get/Head |
+| S3-TC-024 | [01-sanity](01-sanity.md) | Multiple object sizes |
+| S3-TC-025 | [01-sanity](01-sanity.md) | List MaxKeys |
+| S3-TC-010…014, 026 | [02-integrity](02-integrity.md) | Integrity |
 | S3-TC-020…021 | [03-e2e](03-e2e.md) | E2E |
 | S3-TC-030…031 | [04-transport](04-transport.md) | HTTP/HTTPS |
 | S3-TC-040…046 | [05-auth](05-auth.md) | Auth |

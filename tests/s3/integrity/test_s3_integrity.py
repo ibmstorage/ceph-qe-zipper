@@ -1,7 +1,7 @@
 """P0 CES S3 data integrity (SHA-256, not ETag-only).
 
 Markers: ``integrity``, ``ces``, ``s3``, ``scale``.
-TC range: S3-TC-010 … S3-TC-014 — see ``docs/s3-test-cases/02-integrity.md``.
+TC range: S3-TC-010 … S3-TC-014, S3-TC-026 — see ``docs/s3-test-cases/02-integrity.md``.
 """
 
 from __future__ import annotations
@@ -10,7 +10,14 @@ import os
 
 import pytest
 
-from framework.fixtures.s3_io import delete_object, get_object_bytes, put_object_bytes, sha256_bytes
+from framework.fixtures.s3_io import (
+    copy_object,
+    delete_object,
+    delete_objects,
+    get_object_bytes,
+    put_object_bytes,
+    sha256_bytes,
+)
 from tests.s3._support import step
 
 pytestmark = [
@@ -137,3 +144,32 @@ def test_put_with_checksum_algorithm_sha256(
     finally:
         step("Cleanup: delete checksum probe")
         delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_unicode_body_and_copy_overwrite(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-026: UTF-8 body integrity and CopyObject overwrite of dest.
+
+    Objective: Non-ASCII payload round-trips; copy onto an existing dest replaces it.
+    Prerequisites: Common live S3.
+    Validates: GET unicode body matches; after copy, dest == source (not old dest).
+    Acceptance: Both asserts; keys deleted.
+    """
+    source = f"{s3_object_key}-src"
+    dest = f"{s3_object_key}-dst"
+    body = "café-naïve-日本語".encode()
+    step("Put unicode source and seed dest with other bytes")
+    put_object_bytes(s3_client, s3_bucket_name, source, body)
+    put_object_bytes(s3_client, s3_bucket_name, dest, b"old-dest")
+    try:
+        step("Confirm unicode GET and copy overwrite")
+        assert get_object_bytes(s3_client, s3_bucket_name, source) == body
+        copy_object(s3_client, s3_bucket_name, source, dest)
+        assert get_object_bytes(s3_client, s3_bucket_name, dest) == body
+        assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, dest)) == sha256_bytes(body)
+    finally:
+        step("Cleanup: delete unicode source/dest")
+        delete_objects(s3_client, s3_bucket_name, [source, dest])

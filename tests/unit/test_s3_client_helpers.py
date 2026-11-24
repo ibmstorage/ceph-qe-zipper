@@ -54,6 +54,14 @@ def test_list_objects_delimited() -> None:
     assert client.calls[0]["Prefix"] == "p/"
 
 
+def test_list_objects_passes_max_keys() -> None:
+    from library.s3.client import list_objects
+
+    client = _FakeS3()
+    assert list_objects(client, "b", prefix="p/", max_keys=2) == ["p/root.txt"]
+    assert client.calls[0]["MaxKeys"] == 2
+
+
 def test_s3_endpoint_urls() -> None:
     assert s3_endpoint_urls(("10.0.0.1", "10.0.0.2"), 6001) == [
         "http://10.0.0.1:6001",

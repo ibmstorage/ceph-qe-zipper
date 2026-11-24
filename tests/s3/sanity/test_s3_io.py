@@ -1,7 +1,7 @@
 """P0 CES S3 bucket/object sanity (NooBaa on CES).
 
 Markers: ``sanity``, ``ces``, ``s3``, ``scale``.
-TC range: S3-TC-001 … S3-TC-009, S3-TC-015 … S3-TC-016 — see ``docs/s3-test-cases/01-sanity.md``.
+TC range: S3-TC-001 … S3-TC-009, S3-TC-015 … S3-TC-019, S3-TC-023 … S3-TC-025 — see ``docs/s3-test-cases/01-sanity.md``.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from framework.fixtures.s3_io import (
     put_object_bytes,
     sha256_bytes,
 )
+from library.s3.client import delete_object_tagging, get_object_tagging, put_object_tagging
 from tests.s3._support import client_error_code, skip_if_unsupported, step
 
 pytest.importorskip("botocore")
@@ -391,3 +392,185 @@ def test_conditional_delete_if_match(
             delete_object(s3_client, s3_bucket_name, s3_object_key)
         except ClientError:
             pass
+
+
+def test_put_get_user_metadata(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-017: User metadata survives PutObject / HeadObject.
+
+    Objective: ``Metadata`` on Put is returned by Head (x-amz-meta-*).
+    Prerequisites: Common live S3.
+    Validates: Head Metadata contains the put keys/values (case-insensitive keys).
+    Acceptance: Metadata match; object deleted in finally.
+    """
+    body = b"meta-body"
+    meta = {"color": "blue", "owner": "zypper"}
+    step("Put object with user Metadata")
+    put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body, Metadata=meta)
+    try:
+        step("Confirm HeadObject Metadata")
+        headed = head_object(s3_client, s3_bucket_name, s3_object_key)
+        got = {str(k).lower(): str(v) for k, v in (headed.get("Metadata") or {}).items()}
+        assert got.get("color") == "blue"
+        assert got.get("owner") == "zypper"
+        assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == body
+    finally:
+        step("Cleanup: delete metadata object")
+        delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_put_get_content_type(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-018: ContentType is stored and returned on Head/Get.
+
+    Objective: PutObject ContentType round-trips via HeadObject.
+    Prerequisites: Common live S3.
+    Validates: Head ContentType starts with ``text/plain``.
+    Acceptance: Content-Type assert; object deleted.
+    """
+    body = b"hello-content-type"
+    step("Put object with ContentType=text/plain")
+    put_object_bytes(
+        s3_client,
+        s3_bucket_name,
+        s3_object_key,
+        body,
+        ContentType="text/plain",
+    )
+    try:
+        step("Confirm Head ContentType")
+        headed = head_object(s3_client, s3_bucket_name, s3_object_key)
+        ctype = str(headed.get("ContentType") or "")
+        assert ctype.startswith("text/plain"), ctype
+        assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == body
+    finally:
+        step("Cleanup: delete content-type object")
+        delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_object_tagging_put_get_delete(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-019: Object tagging put/get/delete when supported.
+
+    Objective: TagSet round-trips on an object; delete clears tags.
+    Prerequisites: Common live S3; object tagging APIs allowed (else skip).
+    Validates: GetObjectTagging matches; after delete tags empty or absent.
+    Acceptance: Asserts pass or skip if tagging unsupported.
+    """
+    step("Put object then PutObjectTagging")
+    put_object_bytes(s3_client, s3_bucket_name, s3_object_key, b"tagged")
+    try:
+        try:
+            put_object_tagging(
+                s3_client,
+                s3_bucket_name,
+                s3_object_key,
+                {"env": "lab", "suite": "sanity"},
+            )
+        except ClientError as exc:
+            skip_if_unsupported(exc, feature="PutObjectTagging")
+            raise
+        step("Confirm GetObjectTagging")
+        tags = get_object_tagging(s3_client, s3_bucket_name, s3_object_key)
+        assert tags.get("env") == "lab"
+        assert tags.get("suite") == "sanity"
+        step("DeleteObjectTagging and confirm empty")
+        delete_object_tagging(s3_client, s3_bucket_name, s3_object_key)
+        after = get_object_tagging(s3_client, s3_bucket_name, s3_object_key)
+        assert after == {}
+    finally:
+        step("Cleanup: delete tagged object")
+        try:
+            delete_object_tagging(s3_client, s3_bucket_name, s3_object_key)
+        except ClientError:
+            pass
+        delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_get_and_head_missing_object(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-023: Get/Head of a missing key raises ClientError.
+
+    Objective: Missing object is a hard error, not an empty body.
+    Prerequisites: Common live S3; key must not exist.
+    Validates: GetObject and HeadObject raise ClientError (NoSuchKey/404).
+    Acceptance: Both raises; no leftover object.
+    """
+    missing = f"{s3_object_key}-does-not-exist"
+    step("Expect GetObject missing key to fail")
+    with pytest.raises(ClientError):
+        get_object_bytes(s3_client, s3_bucket_name, missing)
+    step("Expect HeadObject missing key to fail")
+    with pytest.raises(ClientError):
+        head_object(s3_client, s3_bucket_name, missing)
+
+
+def test_put_get_multiple_object_sizes(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-024: Put/Get integrity across several object sizes.
+
+    Objective: 1 B, 1 KiB, 64 KiB, and 1 MiB bodies round-trip with SHA-256.
+    Prerequisites: Common live S3.
+    Validates: For each size, sha256(GET) == sha256(PUT) and ContentLength matches.
+    Acceptance: All sizes pass; keys deleted in finally.
+    """
+    sizes = (1, 1024, 64 * 1024, 1024 * 1024)
+    keys: list[str] = []
+    try:
+        for size in sizes:
+            key = f"{s3_object_key}-{size}"
+            body = bytes((i * 17) % 256 for i in range(size)) if size > 1 else b"x"
+            step("Put/Get size=%s key=%s", size, key)
+            put_object_bytes(s3_client, s3_bucket_name, key, body)
+            keys.append(key)
+            got = get_object_bytes(s3_client, s3_bucket_name, key)
+            assert sha256_bytes(got) == sha256_bytes(body)
+            meta = head_object(s3_client, s3_bucket_name, key)
+            assert int(meta["ContentLength"]) == size
+    finally:
+        step("Cleanup: delete sized objects")
+        if keys:
+            delete_objects(s3_client, s3_bucket_name, keys)
+
+
+def test_list_objects_respects_max_keys(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-025: ListObjectsV2 MaxKeys limits the page size.
+
+    Objective: With 5 keys under a prefix, MaxKeys=2 returns at most 2 keys.
+    Prerequisites: Common live S3.
+    Validates: len(list) <= 2; full prefix list has 5 keys.
+    Acceptance: Pagination bound holds; keys deleted.
+    """
+    keys = [f"{s3_object_key}/n{i}" for i in range(5)]
+    try:
+        step("Put 5 objects under prefix")
+        for key in keys:
+            put_object_bytes(s3_client, s3_bucket_name, key, b"n")
+        step("List with MaxKeys=2")
+        page = list_objects(s3_client, s3_bucket_name, prefix=f"{s3_object_key}/", max_keys=2)
+        assert 1 <= len(page) <= 2
+        step("List full prefix and confirm 5 keys")
+        full = list_objects(s3_client, s3_bucket_name, prefix=f"{s3_object_key}/")
+        assert set(full) == set(keys)
+    finally:
+        step("Cleanup: delete max-keys objects")
+        delete_objects(s3_client, s3_bucket_name, keys)

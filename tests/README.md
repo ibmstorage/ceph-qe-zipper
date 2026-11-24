@@ -30,7 +30,7 @@ Markers `nfs` / `smb` / `s3` are auto-skipped when that protocol is absent from 
 
 CES S3 live suites: `tests/s3/sanity`, `integrity`, `auth`, `accounts`, `security` (HTTP+HTTPS), `multiprotocol`, `e2e`. Requires `boto3` (from `make install` / `pyproject.toml`). Function names describe behavior; plan ID ↔ test mapping: [docs/s3-test-coverage.md](../docs/s3-test-coverage.md).
 
-Idempotency: object keys come from the per-test `s3_object_key` UUID fixture; tests delete objects in `finally`. Account/bucket under test are deploy-time names from `run.yaml` (`s3_account_name` / `s3_bucket_name`), not literals in the suites. Ephemeral accounts created by the accounts suite use a UUID run id and are deleted in `finally`.
+Idempotency: object keys come from the per-test `s3_object_key` UUID fixture; tests delete objects in `finally`. Account/bucket under test are deploy-time names from `run.yaml` (`s3_account_name` / `s3_bucket_name`), not literals in the suites. Ephemeral accounts created by the accounts suite use a UUID run id and are deleted in `finally`. Session fixture `ensure_s3_bucket_writable` chowns the bucket FS path to the account uid/gid before credentials are fetched (avoids PutObject AccessDenied on older root-owned dirs).
 
 ```bash
 ceph-zypper run-tests \

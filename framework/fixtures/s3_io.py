@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from constants.defaults import S3_DEFAULT_PORT, S3_DEFAULT_SSL_PORT
+from constants.defaults import S3_ACCOUNT_GID, S3_ACCOUNT_UID, S3_DEFAULT_PORT, S3_DEFAULT_SSL_PORT
 from helpers.ssh import CommandRunner
 from library.s3.client import (
     S3ClientConfig,
@@ -26,6 +26,7 @@ from library.s3.client import (
 )
 from library.scale.mms3 import MmS3, parse_mms3_access_secret
 from library.scale.paths import resolve_mm_binary
+from workflows.scale.ces_s3_setup import ensure_s3_fs_paths
 
 logger = logging.getLogger(__name__)
 
@@ -145,8 +146,50 @@ def s3_bucket_fs_path(s3_manifest: dict[str, Any]) -> str:
 
 
 @pytest.fixture(scope="session")
+def ensure_s3_bucket_writable(
+    require_s3: None,
+    s3_manifest: dict[str, Any],
+    s3_bucket_fs_path: str,
+    admin_private_ip: str,
+    ssh_runner: CommandRunner,
+) -> None:
+    """
+    NSFS PutObject uses the account uid/gid against the bucket directory.
+
+    Older deploys left dirs root-owned → AccessDenied on write while List/Head
+    still work. Re-apply ownership at session start so live suites do not need
+    a full redeploy after the setup fix landed.
+    """
+    uid = int(s3_manifest.get("uid") or S3_ACCOUNT_UID)
+    gid = int(s3_manifest.get("gid") or S3_ACCOUNT_GID)
+    buckets_path = str(s3_manifest.get("buckets_path") or "").strip()
+    if not buckets_path.startswith("/"):
+        buckets_path = s3_bucket_fs_path.rsplit("/", 1)[0]
+    logger.info(
+        "CES S3 ensuring FS ownership uid=%s gid=%s path=%s",
+        uid,
+        gid,
+        s3_bucket_fs_path,
+    )
+    ensure_s3_fs_paths(
+        ssh_runner,
+        admin_private_ip,
+        buckets_path,
+        s3_bucket_fs_path,
+        uid=uid,
+        gid=gid,
+    )
+    listing = ssh_runner.run(
+        admin_private_ip,
+        ["ls", "-ld", buckets_path, s3_bucket_fs_path],
+    )
+    logger.info("CES S3 bucket path modes:\n%s", listing.strip())
+
+
+@pytest.fixture(scope="session")
 def s3_credentials(
     require_s3: None,
+    ensure_s3_bucket_writable: None,
     s3_account_name: str,
     admin_private_ip: str,
     ssh_runner: CommandRunner,

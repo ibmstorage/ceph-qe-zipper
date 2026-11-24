@@ -1,68 +1,193 @@
-# CES S3 test coverage
+# CES S3 (NooBaa on IBM Storage Scale) — test coverage tracker
 
-Live suites live under `tests/s3/`. Test **function names describe behavior**; plan IDs below are for coverage traceability only (not embedded in pytest node names).
+Live suites: `tests/s3/`. Pytest **names describe behavior**; plan IDs are for
+traceability only (reference: *S3 test plan for IBM Storage Scale*).
 
-Markers: `s3`, `sanity`, `integrity`, `auth`, `security`, `multiprotocol`, `e2e`, `load`, `gpfs` (POSIX side).
+**Status legend:** `built` · `partial` · `pending` · `skip-if-unsupported` (API may be absent on this Scale release).
 
-## Sanity — `tests/s3/sanity/test_s3_io.py`
+Update this file in the **same change** as any new/removed S3 live test.
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| S3-001 | `test_endpoint_lists_buckets` | ListBuckets against CES endpoint |
-| S3-003, S3-005 | `test_head_default_bucket` | HeadBucket + bucket appears in list |
-| S3-101, S3-102, S3-110, S3-111, S3-115 | `test_put_get_head_list_delete` | Put / Get / Head / List / Delete object |
-| S3-114 | `test_copy_object` | CopyObject within bucket |
-| S3-117 | `test_multi_object_delete` | DeleteObjects (multi-key) |
-| — | `test_checksum_round_trip` | SHA-256 body round-trip |
+Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` (via auth+security), `multiprotocol`, `concurrency`, `versioning`, `lifecycle`, `performance`, `e2e`, `load`, `gpfs`, `tier1`, `ha`.
 
-## Integrity — `tests/s3/integrity/test_s3_integrity.py`
+---
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| S3-103, S3-104 | `test_zero_byte_object` | Empty object put/get |
-| S3-105 | `test_binary_integrity` | Random binary + SHA-256 |
-| S3-106, S3-107 | `test_large_object` | ~8 MiB object integrity |
-| S3-108, S3-109 | `test_overwrite_object` | Overwrite same key |
+## How to run (step by step)
 
-## Auth — `tests/s3/auth/test_s3_auth.py`
+```bash
+# P0 every deploy (already green on lab)
+-m "s3 and (sanity or integrity or e2e or security)"
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| S3-301 | `test_valid_credentials` | Deploy account keys can PutObject |
-| S3-302 | `test_invalid_access_key` | Bad access key → ClientError |
+# Phase 2 — multipart + auth/policy
+-m "s3 and (multipart or auth)"
 
-## Accounts — `tests/s3/accounts/test_s3_accounts.py`
+# Phase 3 — Scale interop (needs GPFS client)
+-m "s3 and multiprotocol"
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| S3-A01, S3-A02 | `test_account_list_includes_setup` | `mms3 account list` + key parse |
-| S3-A04 | `test_account_keys_work_for_api` | Keys usable for put/get |
-| S3-A05, S3-A06 | `test_second_account_isolation` | Second account cannot write primary bucket |
-| S3-A20, S3-A21 | `test_account_scale_n` | Create N accounts + bucket + put (`load`) |
+# Phase 5 — concurrency / light load
+-m "s3 and (concurrency or load)"
 
-## Security / transport — `tests/s3/security/test_s3_transport.py`
+# Feature-dependent (skip if API missing)
+-m "s3 and (versioning or lifecycle)"
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| — | `test_http_put_get` | HTTP `:6001` put/get (needs `ALLOW_HTTP=true`) |
-| — | `test_https_put_get` | HTTPS `:6443` put/get (verify off for lab certs) |
+# Dedicated perf probes
+-m "s3 and performance"
 
-## Multiprotocol — `tests/s3/multiprotocol/test_s3_posix.py`
+# Everything under tests/s3
+-m s3
+```
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| S3-401 | `test_s3_to_posix` | S3 put → visible on GPFS client path |
-| S3-411 | `test_posix_to_s3` | POSIX write → S3 get |
+---
 
-## E2E — `tests/s3/e2e/test_s3_customer_scenarios.py`
+## Built now — what each test evaluates
 
-| Plan ID(s) | Pytest name | What it covers |
-|------------|-------------|----------------|
-| — | `test_e2e_app_object_store_happy_path` | Deploy account → put → hash → list → delete |
-| — | `test_e2e_multi_account_isolation_smoke` | Primary tenant can use its bucket |
+### Sanity — `tests/s3/sanity/test_s3_io.py`
 
-## Not yet automated
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-001, S3-004 | built | `test_endpoint_lists_buckets` | CES endpoint answers `ListBuckets` |
+| S3-003, S3-005 | partial | `test_head_default_bucket` | Deploy-time bucket `HeadBucket` + listed (CreateBucket not exercised) |
+| S3-101,102,110,111,115 | built | `test_put_get_head_list_delete` | Put/Get/Head/List/Delete round-trip |
+| S3-114 | built | `test_copy_object` | In-bucket `CopyObject` content match |
+| S3-117 | built | `test_multi_object_delete` | `DeleteObjects` clears keys |
+| S3-107 | built | `test_checksum_round_trip` | SHA-256 of body survives put/get |
 
-Plan areas still open (add rows here when implemented): multipart upload suites, versioning, lifecycle/notifications, HA failover, performance/load beyond `test_account_scale_n`, deep TLS/cert negative cases.
+### Integrity — `tests/s3/integrity/test_s3_integrity.py`
 
-When adding a suite, update this table in the **same change** as the test.
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-103,104 | built | `test_zero_byte_object` | Empty object put/get |
+| S3-105 | built | `test_binary_integrity` | Random binary + SHA-256 |
+| S3-106,107 | built | `test_large_object` | ~8 MiB integrity |
+| S3-108,109 | built | `test_overwrite_object` | Overwrite same key; new content wins |
+
+### Multipart — `tests/s3/multipart/test_s3_multipart.py` *(new)*
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-201…206 | built / skip-if-unsupported | `test_multipart_initiate_upload_parts_list_complete_integrity` | Create MPU, upload parts (incl. reorder), ListParts, Complete, SHA-256 |
+| S3-207,208 | built | `test_multipart_abort_and_list_incomplete` | List incomplete uploads; Abort removes upload |
+| S3-209 | built | `test_multipart_retry_same_part_number` | Re-upload same PartNumber; last body wins |
+| S3-210 | built | `test_multipart_invalid_part_number_rejected` | PartNumber `0` → ClientError |
+| S3-211,212 | built | `test_multipart_complete_with_missing_part_fails` | Complete with missing part → error |
+| S3-213 | partial | (covered by initiate…integrity with >5MiB parts) | Large-ish MPU via 5 MiB parts |
+| S3-214 | built | `test_multipart_concurrent_parts` | Concurrent UploadPart then complete |
+| S3-215 | built / skip-if-unsupported | `test_multipart_part_copy_from_existing_object` | UploadPartCopy when supported |
+
+### Auth — `tests/s3/auth/`
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-301 | built | `test_valid_credentials` | Deploy keys can PutObject |
+| S3-302 | built | `test_invalid_access_key` | Bad access key → ClientError |
+| S3-303 | built | `test_invalid_secret_key` | Bad secret → ClientError |
+| S3-304 | built | `test_missing_credentials` | Empty keys rejected |
+| S3-305,306 | built | `test_tampered_signature_rejected` | Corrupted secret / bad signature |
+| S3-307,308 | partial | `test_foreign_account_denied_on_primary_bucket` | Non-owner principal denied write |
+| S3-309 | pending | — | True read-only role (needs IAM-like setup) |
+| S3-310 | built | `test_authorized_write_still_works` | Owner write still allowed |
+| S3-311 | pending | — | Credential revocation via mms3 |
+
+### Accounts — `tests/s3/accounts/test_s3_accounts.py` (Scale `mms3`)
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-A01,A02 | built | `test_account_list_includes_setup` | `mms3 account list` + key parse |
+| S3-A04 | built | `test_account_keys_work_for_api` | Keys usable for put/get |
+| S3-A05,A06 / S3-012 | built | `test_second_account_isolation` | Second account cannot write primary bucket |
+| S3-A20,A21 | built | `test_account_scale_n` (`load`) | N ephemeral accounts/buckets + put |
+
+### Bucket policy — `tests/s3/policy/test_s3_bucket_policy.py` *(new)*
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-312 | built / skip-if-unsupported | `test_bucket_policy_deny_blocks_then_allow_after_delete` | Deny policy blocks Get; delete restores |
+| S3-313…315 | built / skip-if-unsupported | `test_bucket_policy_put_get_delete` | Put/Get/DeleteBucketPolicy |
+
+### Security / transport — `tests/s3/security/test_s3_transport.py`
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| TLS-HTTP | built | `test_http_put_get` | HTTP `:6001` put/get when `ALLOW_HTTP=true` |
+| TLS-HTTPS | built | `test_https_put_get` | HTTPS `:6443` put/get (verify off) |
+| Cert negatives | pending | — | Invalid/expired/hostname mismatch |
+
+### Multiprotocol — `tests/s3/multiprotocol/test_s3_posix.py`
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-401 | built | `test_s3_to_posix` | S3 put → file on GPFS client path |
+| S3-411 | built | `test_posix_to_s3` | POSIX write → S3 get |
+| S3-402…415 | pending | — | Overwrite/delete/metadata/prefix variants |
+| S3-421…454 | pending | — | S3↔NFS / S3↔SMB (needs those protocols) |
+
+### Concurrency — `tests/s3/concurrency/test_s3_concurrency.py` *(new)*
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| S3-503,505 | built | `test_concurrent_put_distinct_keys` | Parallel PUT distinct keys |
+| S3-504 | built | `test_concurrent_get_distinct_keys` | Parallel GET |
+| S3-506 | built | `test_concurrent_put_same_key_last_writer_wins` | Same-key race → one writer’s body |
+| S3-509 | built | `test_mixed_put_get_list_delete` | Mixed concurrent ops |
+| S3-510 | built | `test_many_small_objects` | 40 small objects under prefix |
+| S3-501,502,507,508,511…514 | pending | — | Longer / multi-client / stress levels |
+
+### Versioning — `tests/s3/versioning/test_s3_versioning.py` *(new)*
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| Enable + list | built / skip-if-unsupported | `test_enable_versioning_and_list_versions` | Enable, two PUTs, ListObjectVersions, current GET |
+| Suspend | built / skip-if-unsupported | `test_suspend_versioning` | Suspend after enable |
+| Delete marker / get-by-versionId | pending | — | Deep version ops |
+
+### Lifecycle — `tests/s3/lifecycle/test_s3_lifecycle.py` *(new)*
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| Lifecycle CRUD | built / skip-if-unsupported | `test_lifecycle_put_get_delete` | Put/Get/Delete lifecycle rule |
+| Actual expire + notifications | pending | — | Needs wait / event target |
+
+### Performance — `tests/s3/performance/test_s3_performance.py` *(new)*
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| 4 KiB latency | built | `test_small_object_latency_probe` | PUT/GET p50 under soft ceiling |
+| 1 MiB probe | built | `test_medium_object_throughput_probe` | 1 MiB put/get succeeds |
+| Full perf matrix (16 MiB…1 GiB, ops/s) | pending | — | Dedicated runs |
+
+### E2E — `tests/s3/e2e/test_s3_customer_scenarios.py`
+
+| Plan ID(s) | Status | Pytest | Evaluates |
+|------------|--------|--------|-----------|
+| — | built | `test_e2e_app_object_store_happy_path` | Deploy account → put → hash → list → delete |
+| — | built | `test_e2e_multi_account_isolation_smoke` | Primary tenant uses own bucket |
+
+---
+
+## Still pending (by plan area)
+
+| Area | Plan IDs / topics | Next step |
+|------|-------------------|-----------|
+| Bucket CRUD | S3-002,006–011 | Create/delete ephemeral buckets via API or `mms3` |
+| Object API extras | S3-112,113,116,118–125 | Prefix/delimiter, tagging, metadata, content-type |
+| Auth deep | S3-309,311 | Read-only account; revoke keys via `mms3` |
+| Multiprotocol | S3-402–415, 421–454 | Expand POSIX; add NFS/SMB when protocol enabled |
+| Concurrency stress | S3-511–514, C4–C6 | Higher workers / duration |
+| CES HA | S3-601–610 | Controlled node/IP failure (marker `ha`) |
+| TLS deep | Invalid/expired cert | Negative TLS suite |
+| Lifecycle expire / notify | Event delivery | Async wait + notification target |
+| Perf full | 100 MiB / 1 GiB / multipart perf | Separate job, not every deploy |
+
+---
+
+## Roadmap (take step by step)
+
+| Phase | Focus | Marker hint | Status |
+|-------|--------|-------------|--------|
+| 1 | Sanity + integrity + basic auth + e2e + HTTP/HTTPS | `sanity or integrity or e2e or security` | **Done** |
+| 2 | Multipart + auth/policy gaps | `multipart or auth` | **Built** (run on lab next) |
+| 3 | Multiprotocol POSIX (+ later NFS/SMB) | `multiprotocol` | **Partial** (401/411 only) |
+| 4 | CES HA | `ha` | **Pending** |
+| 5 | Concurrency | `concurrency` | **Built** (lab-sized) |
+| 6 | Versioning / lifecycle / perf | `versioning or lifecycle or performance` | **Built** (CRUD/probes; skip if unsupported) |
+
+When a pending row is implemented, move it into the “Built now” tables and adjust Status.

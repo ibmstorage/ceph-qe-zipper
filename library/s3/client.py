@@ -97,3 +97,144 @@ def head_bucket(client: Any, bucket: str) -> None:
 
 def delete_bucket(client: Any, bucket: str) -> None:
     client.delete_bucket(Bucket=bucket)
+
+
+# --- Multipart ---
+
+
+def create_multipart_upload(client: Any, bucket: str, key: str, **extra: Any) -> str:
+    resp = client.create_multipart_upload(Bucket=bucket, Key=key, **extra)
+    return str(resp["UploadId"])
+
+
+def upload_part(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    upload_id: str,
+    part_number: int,
+    body: bytes,
+) -> str:
+    resp = client.upload_part(
+        Bucket=bucket,
+        Key=key,
+        UploadId=upload_id,
+        PartNumber=part_number,
+        Body=body,
+    )
+    return str(resp["ETag"])
+
+
+def list_parts(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    upload_id: str,
+) -> list[dict[str, Any]]:
+    resp = client.list_parts(Bucket=bucket, Key=key, UploadId=upload_id)
+    return [dict(item) for item in resp.get("Parts") or []]
+
+
+def complete_multipart_upload(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    upload_id: str,
+    parts: list[dict[str, Any]],
+) -> None:
+    client.complete_multipart_upload(
+        Bucket=bucket,
+        Key=key,
+        UploadId=upload_id,
+        MultipartUpload={"Parts": parts},
+    )
+
+
+def abort_multipart_upload(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    upload_id: str,
+) -> None:
+    client.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+
+
+def list_multipart_uploads(client: Any, bucket: str, *, prefix: str = "") -> list[dict[str, Any]]:
+    kwargs: dict[str, Any] = {"Bucket": bucket}
+    if prefix:
+        kwargs["Prefix"] = prefix
+    resp = client.list_multipart_uploads(**kwargs)
+    return [dict(item) for item in resp.get("Uploads") or []]
+
+
+def upload_part_copy(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    upload_id: str,
+    part_number: int,
+    copy_source: dict[str, str],
+) -> str:
+    resp = client.upload_part_copy(
+        Bucket=bucket,
+        Key=key,
+        UploadId=upload_id,
+        PartNumber=part_number,
+        CopySource=copy_source,
+    )
+    return str(resp["CopyPartResult"]["ETag"])
+
+
+# --- Bucket policy / versioning / lifecycle ---
+
+
+def put_bucket_policy(client: Any, bucket: str, policy: str) -> None:
+    client.put_bucket_policy(Bucket=bucket, Policy=policy)
+
+
+def get_bucket_policy(client: Any, bucket: str) -> str:
+    resp = client.get_bucket_policy(Bucket=bucket)
+    return str(resp["Policy"])
+
+
+def delete_bucket_policy(client: Any, bucket: str) -> None:
+    client.delete_bucket_policy(Bucket=bucket)
+
+
+def put_bucket_versioning(client: Any, bucket: str, status: str) -> None:
+    client.put_bucket_versioning(
+        Bucket=bucket,
+        VersioningConfiguration={"Status": status},
+    )
+
+
+def get_bucket_versioning(client: Any, bucket: str) -> dict[str, Any]:
+    return dict(client.get_bucket_versioning(Bucket=bucket))
+
+
+def list_object_versions(client: Any, bucket: str, *, prefix: str = "") -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"Bucket": bucket}
+    if prefix:
+        kwargs["Prefix"] = prefix
+    return dict(client.list_object_versions(**kwargs))
+
+
+def put_bucket_lifecycle(client: Any, bucket: str, rules: list[dict[str, Any]]) -> None:
+    client.put_bucket_lifecycle_configuration(
+        Bucket=bucket,
+        LifecycleConfiguration={"Rules": rules},
+    )
+
+
+def get_bucket_lifecycle(client: Any, bucket: str) -> list[dict[str, Any]]:
+    resp = client.get_bucket_lifecycle_configuration(Bucket=bucket)
+    return [dict(item) for item in resp.get("Rules") or []]
+
+
+def delete_bucket_lifecycle(client: Any, bucket: str) -> None:
+    client.delete_bucket_lifecycle(Bucket=bucket)

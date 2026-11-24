@@ -6,7 +6,7 @@
 | `scale/paths.py` | Absolute `spectrumscale` / `mm*` paths after install (no bare-name fallback) |
 | `scale/mm.py` | `mmlscluster`, `mmchfs` / `mmrestripefs` / `mmlsfs` (replicas), `mmces` (service list/`-a`/enable/disable; address list/move/policy), `mmnfs`, `mmuserauth` |
 | `scale/mms3.py` | CES S3 `mms3` account/bucket/config argv + access/secret parse |
-| `s3/client.py` | boto3 helpers (put/get/list/head/delete/copy, SHA-256) for CES endpoints |
+| `s3/client.py` | boto3 helpers (objects, multipart, policy, versioning, lifecycle, SHA-256) for CES endpoints |
 | `os/prereqs.py` | Prerequisite package names for a kernel release |
 | `ibmcloud/provider.py` | `CloudProvider` protocol |
 | `ibmcloud/vpc_api.py` | Live IBM VPC create (VNI) / wait-delete; CES secondary bind + IP spoofing |

@@ -31,3 +31,6 @@ Those sit under pytest ``TEST START`` / ``TEST END`` and above library/SSH detai
 Jenkins shows *what the case is doing*, not only remote argv. Do not log secrets.
 ``library/s3/client.py`` also emits INFO for each S3 API helper call (ListBuckets,
 PutObject, GetObject, multipart, policy, versioning, lifecycle, and the other helpers).
+
+``ceph-zypper run-tests`` enables ``--log-cli-level=INFO`` so these lines show live
+without ``-s`` (pytest capture otherwise hides them and you only see ``TEST END``).

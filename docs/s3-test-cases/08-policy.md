@@ -1,4 +1,4 @@
-# Bucket policy — S3-TC-080 … S3-TC-081
+# Bucket policy / CORS / ACL / lock — S3-TC-080 … S3-TC-086
 
 **Pytest:** `tests/s3/policy/test_s3_bucket_policy.py`
 **Prerequisites:** [00-common-setup.md](00-common-setup.md).
@@ -127,3 +127,30 @@ If a prior run used Deny-all and even `delete-bucket-policy` fails:
 4. Ask Scale/NooBaa admin to clear the policy from the service side.
 
 Then re-run S3-TC-080/081 with the **object-IO-only** policy above.
+
+---
+
+## S3-TC-082 — Invalid policy rejected
+
+| **Automated** | `test_bucket_policy_invalid_document_rejected` |
+| Put `{not-json` → must error; clear policy after.
+
+## S3-TC-083 — Multi-statement deny put/get/delete
+
+| **Automated** | `test_bucket_policy_multi_statement_round_trip` |
+| Two object-IO Deny Sids stored and removable (never `s3:*`).
+
+## S3-TC-084 — Bucket CORS CRUD
+
+| **Automated** | `test_bucket_cors_put_get_delete` |
+| Put/Get/Delete CORS; skip if unsupported.
+
+## S3-TC-085 — ACL get smoke
+
+| **Automated** | `test_bucket_and_object_acl_get_smoke` |
+| GetBucketAcl + GetObjectAcl; skip if unsupported.
+
+## S3-TC-086 — Object Lock config get smoke
+
+| **Automated** | `test_object_lock_configuration_get_smoke` |
+| GetObjectLockConfiguration; **expect SKIP** on most CES/NSFS builds.

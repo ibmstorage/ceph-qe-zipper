@@ -1,7 +1,7 @@
 """P0 CES S3 data integrity (SHA-256, not ETag-only).
 
 Markers: ``integrity``, ``ces``, ``s3``, ``scale``.
-TC range: S3-TC-010 … S3-TC-013 — see ``docs/s3-test-cases.md``.
+TC range: S3-TC-010 … S3-TC-014 — see ``docs/s3-test-cases/02-integrity.md``.
 """
 
 from __future__ import annotations
@@ -97,4 +97,43 @@ def test_overwrite_object(s3_client, s3_bucket_name: str, s3_object_key: str) ->
         assert sha256_bytes(got) == sha256_bytes(b"second-content")
     finally:
         step("Cleanup: delete object")
+        delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_put_with_checksum_algorithm_sha256(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-014: PutObject with ChecksumAlgorithm=SHA256 when supported.
+
+    Objective: Optional request checksum on Put still yields correct GET body.
+    Prerequisites: Common live S3; ChecksumAlgorithm accepted (else skip).
+    Validates: GET body == PUT; unsupported → skip.
+    Acceptance: Round-trip or skip; object deleted.
+    """
+    pytest.importorskip("botocore")
+    from botocore.exceptions import ClientError, ParamValidationError
+
+    from tests.s3._support import skip_if_unsupported
+
+    body = b"checksum-alg-probe"
+    step("PutObject with ChecksumAlgorithm=SHA256")
+    try:
+        put_object_bytes(
+            s3_client,
+            s3_bucket_name,
+            s3_object_key,
+            body,
+            ChecksumAlgorithm="SHA256",
+        )
+    except (ClientError, TypeError, ParamValidationError) as exc:
+        if isinstance(exc, ClientError):
+            skip_if_unsupported(exc, feature="PutObject ChecksumAlgorithm")
+        pytest.skip(f"ChecksumAlgorithm not accepted: {exc}")
+    try:
+        step("Confirm GET body matches")
+        assert get_object_bytes(s3_client, s3_bucket_name, s3_object_key) == body
+    finally:
+        step("Cleanup: delete checksum probe")
         delete_object(s3_client, s3_bucket_name, s3_object_key)

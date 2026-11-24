@@ -1,4 +1,4 @@
-# Versioning — S3-TC-110 … S3-TC-111
+# Versioning — S3-TC-110 … S3-TC-114
 
 **Pytest:** `tests/s3/versioning/test_s3_versioning.py`
 **Prerequisites:** [00-common-setup.md](00-common-setup.md).
@@ -96,3 +96,52 @@ Enabled → Suspended works when API available; otherwise **SKIP**.
 ### Cleanup
 
 Leave Suspended (safe default) or restore prior state if your lab requires Enabled.
+
+---
+
+## S3-TC-112 — Delete marker + get by VersionId
+
+| Field | Value |
+|-------|-------|
+| **Automated** | `test_versioning_delete_marker_and_get_by_version_id` |
+| **Gated** | Skip if PutBucketVersioning unsupported |
+
+### Steps
+
+Enable versioning → put v1/v2 → `delete-object` (no VersionId) → current GET fails → `get-object --version-id <latest>` returns v2 → list shows DeleteMarkers.
+
+### Acceptance
+
+Delete marker hides current; VersionId GET still works when versioning is supported.
+
+---
+
+## S3-TC-113 — Versioned CopyObject
+
+| Field | Value |
+|-------|-------|
+| **Automated** | `test_versioning_copy_object` |
+
+### Steps
+
+Enable → put source → `copy-object` → GET dest matches.
+
+### Acceptance
+
+Dest body equals source when versioning APIs work.
+
+---
+
+## S3-TC-114 — Suspend then re-upload
+
+| Field | Value |
+|-------|-------|
+| **Automated** | `test_versioning_suspend_then_reupload` |
+
+### Steps
+
+Enable → put → Suspend → put new body → GET == new body.
+
+### Acceptance
+
+Current object readable after suspend+overwrite.

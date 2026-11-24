@@ -60,6 +60,13 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-114 | built | `test_copy_object` | In-bucket `CopyObject` content match |
 | S3-117 | built | `test_multi_object_delete` | `DeleteObjects` clears keys |
 | S3-107 | built | `test_checksum_round_trip` | SHA-256 of body survives put/get |
+| S3-112 (range) | built / skip-if-unsupported | `test_get_object_byte_range` | GetObject `Range` slices + out-of-range error |
+| S3-113 (listing) | built | `test_list_objects_prefix_and_delimiter` | Prefix filter + delimiter CommonPrefixes |
+| S3-006–011 (names) | built / skip-if-unsupported | `test_bucket_name_validation` | Valid CreateBucket + invalid DNS names rejected |
+| S3-118 (keys) | built | `test_object_key_name_validation` | Safe/special keys round-trip; empty key rejected |
+| Conditional delete | built / skip-if-unsupported | `test_conditional_delete_if_match` | DeleteObject IfMatch wrong/right ETag |
+
+*(TC-007…009 / 015–016 live in the same sanity module `test_s3_io.py`.)*
 
 ### Integrity — `tests/s3/integrity/test_s3_integrity.py`
 
@@ -69,6 +76,7 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-105 | built | `test_binary_integrity` | Random binary + SHA-256 |
 | S3-106,107 | built | `test_large_object` | ~8 MiB integrity |
 | S3-108,109 | built | `test_overwrite_object` | Overwrite same key; new content wins |
+| ChecksumAlgorithm | built / skip-if-unsupported | `test_put_with_checksum_algorithm_sha256` | Put with ChecksumAlgorithm=SHA256 |
 
 ### Multipart — `tests/s3/multipart/test_s3_multipart.py` *(new)*
 
@@ -82,6 +90,7 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 | S3-213 | partial | (covered by initiate…integrity with >5MiB parts) | Large-ish MPU via 5 MiB parts |
 | S3-214 | built | `test_multipart_concurrent_parts` | Concurrent UploadPart then complete |
 | S3-215 | built / skip-if-unsupported | `test_multipart_part_copy_from_existing_object` | UploadPartCopy when supported |
+| MPU cancel → fresh complete | built / skip-if-unsupported | `test_multipart_abort_then_fresh_complete` | Abort mid-MPU then successful re-upload |
 
 ### Auth — `tests/s3/auth/`
 
@@ -113,6 +122,9 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 |------------|--------|--------|-----------|
 | S3-312 | built / skip-if-unsupported | `test_bucket_policy_deny_blocks_then_allow_after_delete` | Object Get/Put Deny blocks Get; delete restores (never Deny `s3:*`) |
 | S3-313…315 | built / skip-if-unsupported | `test_bucket_policy_put_get_delete` | Put/Get/DeleteBucketPolicy; AccessDenied → skip |
+| Invalid / multi-statement | built / skip-if-unsupported | `test_bucket_policy_invalid_document_rejected`, `test_bucket_policy_multi_statement_round_trip` | Bad JSON rejected; multi Deny Sids |
+| CORS | built / skip-if-unsupported | `test_bucket_cors_put_get_delete` | Put/Get/Delete CORS |
+| ACL / Object Lock smoke | built / skip-if-unsupported | `test_bucket_and_object_acl_get_smoke`, `test_object_lock_configuration_get_smoke` | Get ACL; lock config (expect skip on NSFS) |
 
 ### Security / transport — `tests/s3/security/test_s3_transport.py`
 
@@ -146,9 +158,11 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 
 | Plan ID(s) | Status | Pytest | Evaluates |
 |------------|--------|--------|-----------|
-| Enable + list | built / skip-if-unsupported | `test_enable_versioning_and_list_versions` | Enable, two PUTs, ListObjectVersions; AccessDenied → skip |
+| Enable + list | built / skip-if-unsupported | `test_enable_versioning_and_list_versions` | Enable, two PUTs, ListObjectVersions (+ unique VersionIds) |
 | Suspend | built / skip-if-unsupported | `test_suspend_versioning` | Suspend after enable; AccessDenied → skip |
-| Delete marker / get-by-versionId | pending | — | Deep version ops |
+| Delete marker / get-by-versionId | built / skip-if-unsupported | `test_versioning_delete_marker_and_get_by_version_id` | Delete marker + GET by VersionId |
+| Versioned copy | built / skip-if-unsupported | `test_versioning_copy_object` | CopyObject under versioning |
+| Suspend re-upload | built / skip-if-unsupported | `test_versioning_suspend_then_reupload` | Put after Suspend still readable |
 
 ### Lifecycle — `tests/s3/lifecycle/test_s3_lifecycle.py` *(new)*
 
@@ -178,8 +192,10 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 
 | Area | Plan IDs / topics | Next step |
 |------|-------------------|-----------|
-| Bucket CRUD | S3-002,006–011 | Create/delete ephemeral buckets via API or `mms3` |
-| Object API extras | S3-112,113,116,118–125 | Prefix/delimiter, tagging, metadata, content-type |
+| Bucket CRUD | remaining create/delete edge cases | Expand beyond name validation |
+| Object API extras | S3-116,119–125 | Tagging, metadata, content-type |
+| Lifecycle expire | actual expire wait | Async expire still pending (CRUD already built) |
+| Load M×N | S3 load marker | Optional dedicated job (not every deploy) |
 | Auth deep | S3-309,311 | Read-only account; revoke keys via `mms3` |
 | Multiprotocol | S3-402–415, 421–454 | Expand POSIX; add NFS/SMB when protocol enabled |
 | Concurrency stress | S3-511–514, C4–C6 | Higher workers / duration |

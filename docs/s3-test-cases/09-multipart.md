@@ -1,4 +1,4 @@
-# Multipart — S3-TC-090 … S3-TC-096
+# Multipart — S3-TC-090 … S3-TC-097
 
 **Pytest:** `tests/s3/multipart/test_s3_multipart.py`
 **Prerequisites:** [00-common-setup.md](00-common-setup.md).
@@ -325,3 +325,19 @@ Part-copy composes matching object when supported.
 ### Cleanup
 
 Abort/delete `${KEY}` and `${SRC}`; remove temps.
+
+---
+
+## S3-TC-097 — Abort mid-MPU then fresh complete
+
+| Field | Value |
+|-------|-------|
+| **Automated** | `test_multipart_abort_then_fresh_complete` |
+
+### Steps
+
+Initiate → upload one part → abort → new initiate on same key → upload all parts → complete → GET SHA-256 matches.
+
+### Acceptance
+
+Cancel does not block a later successful MPU on the same key.

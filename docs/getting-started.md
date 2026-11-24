@@ -67,6 +67,7 @@ Progress and logs:
 - `-v` / `--verbose` enables DEBUG on the console.
 - `--log-file /path/to/deploy.log` always writes DEBUG (full SSH transcripts) even when the console stays INFO.
 - `--ssh-log summary` (default): one INFO record per remote call as `Running command: <cmd> on <host> (user)` plus compact response/exit (empty streams omitted). `--ssh-log full`: same announce line, then stream stdout/stderr live. Override with `ZYPPER_SSH_LOG=summary|full`.
+- `ceph-zypper run-tests` enables pytest `--log-cli-level=INFO` by default so `TEST START` / `step()` / SSH / S3 INFO lines show live without `-s`. Override with `-- -s` or `-- --log-cli-level=WARNING`.
 
 ```bash
 ceph-zypper deploy \

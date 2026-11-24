@@ -1,7 +1,7 @@
 """Multipart upload coverage (initiate, parts, complete, abort, negatives).
 
 Markers: ``multipart``, ``tier1``, ``ces``, ``s3``, ``scale``.
-TC range: S3-TC-090 … S3-TC-096 — see ``docs/s3-test-cases.md``.
+TC range: S3-TC-090 … S3-TC-097 — see ``docs/s3-test-cases/09-multipart.md``.
 Unsupported APIs → ``pytest.skip`` via ``skip_if_unsupported``.
 """
 
@@ -429,3 +429,72 @@ def test_multipart_part_copy_from_existing_object(
                 delete_object(s3_client, s3_bucket_name, key)
             except ClientError:
                 pass
+
+
+def test_multipart_abort_then_fresh_complete(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-097: Abort an in-flight MPU, then complete a fresh upload on the same key.
+
+    Objective: Cancel mid-upload does not block a later successful MPU (RGW cancel intent).
+    Prerequisites: Common live S3; MPU supported (else skip).
+    Validates: After abort, a new initiate/upload/complete yields the expected body.
+    Acceptance: GET body matches; cleanup delete.
+    """
+    body = os.urandom(_PART_SIZE) + os.urandom(2048)
+    digest = sha256_bytes(body)
+    chunks = multipart_parts_from_body(body, part_size=_PART_SIZE)
+    step("Initiate MPU and upload one part, then abort")
+    try:
+        upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
+    except ClientError as exc:
+        skip_if_unsupported(exc, feature="CreateMultipartUpload")
+    try:
+        upload_part(
+            s3_client,
+            s3_bucket_name,
+            s3_object_key,
+            upload_id=upload_id,
+            part_number=1,
+            body=chunks[0],
+        )
+        abort_multipart_upload(s3_client, s3_bucket_name, s3_object_key, upload_id=upload_id)
+        upload_id = ""
+        step("Fresh MPU on same key to completion")
+        upload_id = create_multipart_upload(s3_client, s3_bucket_name, s3_object_key)
+        etags: list[tuple[int, str]] = []
+        for number, chunk in enumerate(chunks, start=1):
+            etag = upload_part(
+                s3_client,
+                s3_bucket_name,
+                s3_object_key,
+                upload_id=upload_id,
+                part_number=number,
+                body=chunk,
+            )
+            etags.append((number, etag))
+        complete_multipart_upload(
+            s3_client,
+            s3_bucket_name,
+            s3_object_key,
+            upload_id=upload_id,
+            parts=completed_parts(etags),
+        )
+        upload_id = ""
+        step("Confirm GET SHA-256 matches cancelled-then-completed body")
+        assert sha256_bytes(get_object_bytes(s3_client, s3_bucket_name, s3_object_key)) == digest
+    finally:
+        step("Cleanup: abort leftover and delete object")
+        if upload_id:
+            try:
+                abort_multipart_upload(
+                    s3_client, s3_bucket_name, s3_object_key, upload_id=upload_id
+                )
+            except ClientError:
+                pass
+        try:
+            delete_object(s3_client, s3_bucket_name, s3_object_key)
+        except ClientError:
+            pass

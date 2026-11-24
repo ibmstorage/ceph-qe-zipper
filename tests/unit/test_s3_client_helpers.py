@@ -2,15 +2,56 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from framework.fixtures.s3_io import s3_endpoint_urls
-from library.s3.client import sha256_bytes
+from library.s3.client import get_object_bytes, list_objects_delimited, sha256_bytes
 from tests.s3._support import completed_parts, deny_all_policy, multipart_parts_from_body
+
+
+class _FakeBody:
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    def read(self) -> bytes:
+        return self._data
+
+
+class _FakeS3:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def get_object(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        return {"Body": _FakeBody(b"0123456789")}
+
+    def list_objects_v2(self, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(kwargs)
+        return {
+            "Contents": [{"Key": "p/root.txt"}],
+            "CommonPrefixes": [{"Prefix": "p/dir-a/"}, {"Prefix": "p/dir-b/"}],
+        }
 
 
 def test_sha256_bytes() -> None:
     assert sha256_bytes(b"abc") == (
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
+
+
+def test_get_object_bytes_passes_range() -> None:
+    client = _FakeS3()
+    assert get_object_bytes(client, "b", "k", byte_range="bytes=0-3") == b"0123456789"
+    assert client.calls[0]["Range"] == "bytes=0-3"
+
+
+def test_list_objects_delimited() -> None:
+    client = _FakeS3()
+    keys, prefixes = list_objects_delimited(client, "b", prefix="p/", delimiter="/")
+    assert keys == ["p/root.txt"]
+    assert prefixes == ["p/dir-a/", "p/dir-b/"]
+    assert client.calls[0]["Delimiter"] == "/"
+    assert client.calls[0]["Prefix"] == "p/"
 
 
 def test_s3_endpoint_urls() -> None:

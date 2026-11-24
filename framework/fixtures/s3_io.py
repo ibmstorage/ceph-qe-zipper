@@ -14,6 +14,8 @@ from library.s3.client import (
     S3ClientConfig,
     build_s3_client,
     copy_object,
+    create_bucket,
+    delete_bucket,
     delete_object,
     delete_objects,
     get_object_bytes,
@@ -21,6 +23,7 @@ from library.s3.client import (
     head_object,
     list_buckets,
     list_objects,
+    list_objects_delimited,
     put_object_bytes,
     sha256_bytes,
 )
@@ -318,6 +321,8 @@ def s3_object_key() -> str:
 __all__ = [
     "build_s3_client_with_ces_fallback",
     "copy_object",
+    "create_bucket",
+    "delete_bucket",
     "delete_object",
     "delete_objects",
     "fetch_s3_account_keys",
@@ -326,6 +331,7 @@ __all__ = [
     "head_object",
     "list_buckets",
     "list_objects",
+    "list_objects_delimited",
     "put_object_bytes",
     "s3_endpoint_urls",
     "sha256_bytes",

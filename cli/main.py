@@ -103,12 +103,8 @@ def _teardown(args: Args) -> int:
     return 0
 
 
-def _run_tests(args: Args) -> int:
-    import pytest
-
-    from framework.context.loader import ROOT
-
-    work = args.work_dir or str(ROOT / "work")
+def build_run_tests_pytest_argv(args: Args, *, work_dir: str) -> list[str]:
+    """Build pytest argv for ``ceph-zypper run-tests`` (live INFO logs by default)."""
     argv = [
         args.suite,
         "--zypper-env-name",
@@ -116,14 +112,34 @@ def _run_tests(args: Args) -> int:
         "--zypper-context",
         args.context,
         "--zypper-work-dir",
-        work,
+        work_dir,
     ]
     if args.credentials:
         argv.extend(["--zypper-credentials", args.credentials])
     if args.configuration:
         argv.extend(["--zypper-configuration", args.configuration])
-    argv.extend(args.pytest_args)
-    return int(pytest.main(argv))
+    if args.ssh_log:
+        argv.extend(["--ssh-log", args.ssh_log])
+    # Without -s, pytest captures stderr so TEST START / step / SSH INFO vanish.
+    # Live log CLI shows them without disabling capture entirely. Skip if the
+    # caller already set -s or --log-cli-*.
+    extra = list(args.pytest_args)
+    if not any(
+        part == "-s" or part.startswith("--capture") or part.startswith("--log-cli")
+        for part in extra
+    ):
+        argv.extend(["--log-cli-level=INFO"])
+    argv.extend(extra)
+    return argv
+
+
+def _run_tests(args: Args) -> int:
+    import pytest
+
+    from framework.context.loader import ROOT
+
+    work = args.work_dir or str(ROOT / "work")
+    return int(pytest.main(build_run_tests_pytest_argv(args, work_dir=work)))
 
 
 if __name__ == "__main__":

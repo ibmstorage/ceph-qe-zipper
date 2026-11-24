@@ -1,15 +1,19 @@
 """P0 CES S3 bucket/object sanity (NooBaa on CES).
 
 Markers: ``sanity``, ``ces``, ``s3``, ``scale``.
-TC range: S3-TC-001 … S3-TC-006 — see ``docs/s3-test-cases.md``.
+TC range: S3-TC-001 … S3-TC-009, S3-TC-015 … S3-TC-016 — see ``docs/s3-test-cases/01-sanity.md``.
 """
 
 from __future__ import annotations
+
+import uuid
 
 import pytest
 
 from framework.fixtures.s3_io import (
     copy_object,
+    create_bucket,
+    delete_bucket,
     delete_object,
     delete_objects,
     get_object_bytes,
@@ -17,10 +21,14 @@ from framework.fixtures.s3_io import (
     head_object,
     list_buckets,
     list_objects,
+    list_objects_delimited,
     put_object_bytes,
     sha256_bytes,
 )
-from tests.s3._support import step
+from tests.s3._support import client_error_code, skip_if_unsupported, step
+
+pytest.importorskip("botocore")
+from botocore.exceptions import ClientError, ParamValidationError  # noqa: E402
 
 pytestmark = [pytest.mark.sanity, pytest.mark.ces, pytest.mark.s3, pytest.mark.scale]
 
@@ -149,3 +157,237 @@ def test_checksum_round_trip(s3_client, s3_bucket_name: str, s3_object_key: str)
     finally:
         step("Cleanup: delete object")
         delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_get_object_byte_range(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-007: GetObject Range returns the requested slice.
+
+    Objective: HTTP Range on GetObject returns exact bytes (CES S3 / NooBaa).
+    Prerequisites: Common live S3; writable deploy bucket.
+    Validates: ``bytes=0-3`` and mid-slice match; invalid range raises ClientError.
+    Acceptance: Slice asserts pass; invalid range fails; object deleted in finally.
+    """
+    body = b"0123456789abcdef"
+    step("Put object for range GET (%s bytes)", len(body))
+    put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
+    try:
+        step("GET bytes=0-3 and confirm prefix slice")
+        try:
+            head = get_object_bytes(
+                s3_client, s3_bucket_name, s3_object_key, byte_range="bytes=0-3"
+            )
+        except ClientError as exc:
+            skip_if_unsupported(exc, feature="GetObject Range")
+            raise
+        assert head == body[0:4]
+        step("GET bytes=4-9 and confirm mid slice")
+        assert (
+            get_object_bytes(s3_client, s3_bucket_name, s3_object_key, byte_range="bytes=4-9")
+            == body[4:10]
+        )
+        step("Expect out-of-range Range to raise ClientError")
+        with pytest.raises(ClientError):
+            get_object_bytes(
+                s3_client,
+                s3_bucket_name,
+                s3_object_key,
+                byte_range="bytes=100-200",
+            )
+    finally:
+        step("Cleanup: delete ranged object")
+        delete_object(s3_client, s3_bucket_name, s3_object_key)
+
+
+def test_list_objects_prefix_and_delimiter(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-008: ListObjectsV2 prefix and delimiter group keys.
+
+    Objective: Prefix filters keys; delimiter exposes CommonPrefixes (pseudo-dirs).
+    Prerequisites: Common live S3; writable deploy bucket.
+    Validates: Prefix list is exact set; delimited list returns root file + common prefix.
+    Acceptance: Asserts pass; all keys deleted in finally.
+    """
+    root = f"{s3_object_key}/root.txt"
+    nested_a = f"{s3_object_key}/dir-a/one.txt"
+    nested_b = f"{s3_object_key}/dir-a/two.txt"
+    other = f"{s3_object_key}/dir-b/x.txt"
+    keys = [root, nested_a, nested_b, other]
+    try:
+        step("Put nested object tree under prefix %s", s3_object_key)
+        for key, body in (
+            (root, b"root"),
+            (nested_a, b"a1"),
+            (nested_b, b"a2"),
+            (other, b"b"),
+        ):
+            put_object_bytes(s3_client, s3_bucket_name, key, body)
+
+        step("List by prefix and confirm all four keys")
+        listed = list_objects(s3_client, s3_bucket_name, prefix=f"{s3_object_key}/")
+        assert set(listed) == set(keys)
+
+        step("List with delimiter=/ and confirm CommonPrefixes")
+        contents, prefixes = list_objects_delimited(
+            s3_client,
+            s3_bucket_name,
+            prefix=f"{s3_object_key}/",
+            delimiter="/",
+        )
+        assert root in contents
+        assert nested_a not in contents
+        assert f"{s3_object_key}/dir-a/" in prefixes
+        assert f"{s3_object_key}/dir-b/" in prefixes
+    finally:
+        step("Cleanup: delete listing tree")
+        delete_objects(s3_client, s3_bucket_name, keys)
+
+
+def test_bucket_name_validation(s3_client) -> None:
+    """S3-TC-009: CreateBucket accepts a valid name and rejects invalid names.
+
+    Objective: DNS-style bucket naming rules enforced on CES S3 CreateBucket.
+    Prerequisites: Common live S3; account may create buckets (newBucketsPath).
+    Validates: Valid ephemeral bucket creates then deletes; invalid names raise.
+    Acceptance: Valid path works; each invalid name fails (client or service);
+    CreateBucket NotImplemented → skip.
+    """
+    valid = f"zyp-bkt-{uuid.uuid4().hex[:10]}"
+    step("CreateBucket valid name %s", valid)
+    try:
+        create_bucket(s3_client, valid)
+    except ClientError as exc:
+        skip_if_unsupported(exc, feature="CreateBucket")
+        raise
+    try:
+        step("DeleteBucket %s after successful create", valid)
+        delete_bucket(s3_client, valid)
+    except ClientError as exc:
+        skip_if_unsupported(exc, feature="DeleteBucket")
+        raise
+
+    invalid_names = [
+        "ab",  # too short
+        "A" * 64,  # too long / uppercase
+        "bad_bucket",  # underscore
+        "BadName",  # uppercase
+        ".starts-with-dot",
+        "ends-with-dash-",
+        "has..doubledot",
+    ]
+    for name in invalid_names:
+        step("Expect CreateBucket to reject invalid name %r", name)
+        try:
+            create_bucket(s3_client, name)
+        except (ClientError, ParamValidationError, ValueError):
+            continue
+        try:
+            delete_bucket(s3_client, name)
+        except ClientError:
+            pass
+        raise AssertionError(f"CreateBucket unexpectedly accepted invalid name {name!r}")
+
+
+def test_object_key_name_validation(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-015: Safe and special object keys put/get/delete successfully.
+
+    Objective: CES S3 accepts common AWS-safe key shapes under a unique prefix.
+    Prerequisites: Common live S3; writable deploy bucket.
+    Validates: PUT/GET body match for each key; empty key rejected.
+    Acceptance: All safe keys round-trip; empty key raises; keys deleted in finally.
+    """
+    prefix = s3_object_key.rstrip("/")
+    candidates = [
+        f"{prefix}/plain.txt",
+        f"{prefix}/with space.txt",
+        f"{prefix}/plus+plus.txt",
+        f"{prefix}/dot.dot.txt",
+        f"{prefix}/under_score",
+        f"{prefix}/uni-café",
+        f"{prefix}/{'a' * 200}",
+    ]
+    written: list[str] = []
+    try:
+        for key in candidates:
+            body = f"body:{key}".encode()
+            step("Put/Get object key %r", key)
+            put_object_bytes(s3_client, s3_bucket_name, key, body)
+            written.append(key)
+            assert get_object_bytes(s3_client, s3_bucket_name, key) == body
+
+        step("Expect empty object key to be rejected")
+        with pytest.raises((ClientError, ParamValidationError, ValueError)):
+            put_object_bytes(s3_client, s3_bucket_name, "", b"nope")
+    finally:
+        step("Cleanup: delete naming keys")
+        for key in written:
+            try:
+                delete_object(s3_client, s3_bucket_name, key)
+            except ClientError:
+                pass
+
+
+def test_conditional_delete_if_match(
+    s3_client,
+    s3_bucket_name: str,
+    s3_object_key: str,
+) -> None:
+    """S3-TC-016: DeleteObject IfMatch precondition when supported.
+
+    Objective: Wrong ETag IfMatch fails; matching ETag deletes the object.
+    Prerequisites: Common live S3; DeleteObject IfMatch supported (else skip).
+    Validates: Bad IfMatch raises ClientError; good IfMatch removes the key.
+    Acceptance: Asserts pass or skip if precondition deletes unsupported.
+    """
+    body = b"cond-delete"
+    step("Put object and Head for ETag")
+    put_object_bytes(s3_client, s3_bucket_name, s3_object_key, body)
+    try:
+        meta = head_object(s3_client, s3_bucket_name, s3_object_key)
+        etag = str(meta.get("ETag") or "").strip('"')
+        assert etag
+        step("Expect DeleteObject with wrong IfMatch to fail")
+        try:
+            delete_object(
+                s3_client,
+                s3_bucket_name,
+                s3_object_key,
+                if_match="00000000000000000000000000000000",
+            )
+        except ClientError as exc:
+            code = client_error_code(exc)
+            if code in {
+                "NotImplemented",
+                "MethodNotAllowed",
+                "NotSupported",
+                "AccessDenied",
+            }:
+                skip_if_unsupported(exc, feature="DeleteObject IfMatch")
+            # PreconditionFailed / InvalidRequest / similar → expected.
+        else:
+            pytest.skip("DeleteObject IfMatch not enforced on this CES S3 release")
+        step("DeleteObject with matching IfMatch")
+        try:
+            delete_object(s3_client, s3_bucket_name, s3_object_key, if_match=etag)
+        except ClientError as exc:
+            skip_if_unsupported(exc, feature="DeleteObject IfMatch")
+            raise
+        step("Confirm object is gone")
+        with pytest.raises(ClientError):
+            get_object_bytes(s3_client, s3_bucket_name, s3_object_key)
+    finally:
+        step("Cleanup: delete conditional object if present")
+        try:
+            delete_object(s3_client, s3_bucket_name, s3_object_key)
+        except ClientError:
+            pass

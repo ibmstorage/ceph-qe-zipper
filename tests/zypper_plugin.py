@@ -65,8 +65,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    # Leading newline avoids pytest -s mashing the nodeid into this line.
-    _TEST_LOG.info("\n========== TEST START %s ==========", item.nodeid)
+    _TEST_LOG.info("========== TEST START %s ==========", item.nodeid)
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -75,9 +74,8 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]):
     report = outcome.get_result()
     if report.when != "call":
         return
-    # Leading newline avoids pytest -s mashing FAILED into this line.
     _TEST_LOG.info(
-        "\n========== TEST END %s [%s] ==========",
+        "========== TEST END %s [%s] ==========",
         item.nodeid,
         str(report.outcome).upper(),
     )

@@ -67,17 +67,50 @@ def put_object_bytes(client: Any, bucket: str, key: str, body: bytes, **extra: A
     client.put_object(Bucket=bucket, Key=key, Body=body, **extra)
 
 
-def get_object_bytes(client: Any, bucket: str, key: str) -> bytes:
-    logger.info("S3 GetObject s3://%s/%s", bucket, key)
-    resp = client.get_object(Bucket=bucket, Key=key)
+def get_object_bytes(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    byte_range: str | None = None,
+    version_id: str | None = None,
+) -> bytes:
+    """GET object body. Optional Range and/or VersionId."""
+    kwargs: dict[str, Any] = {"Bucket": bucket, "Key": key}
+    if byte_range:
+        kwargs["Range"] = byte_range
+    if version_id:
+        kwargs["VersionId"] = version_id
+    logger.info(
+        "S3 GetObject s3://%s/%s%s%s",
+        bucket,
+        key,
+        f" Range={byte_range}" if byte_range else "",
+        f" VersionId={version_id}" if version_id else "",
+    )
+    resp = client.get_object(**kwargs)
     data = bytes(resp["Body"].read())
     logger.info("S3 GetObject s3://%s/%s -> %s bytes", bucket, key, len(data))
     return data
 
 
-def head_object(client: Any, bucket: str, key: str) -> dict[str, Any]:
-    logger.info("S3 HeadObject s3://%s/%s", bucket, key)
-    return dict(client.head_object(Bucket=bucket, Key=key))
+def head_object(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    version_id: str | None = None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"Bucket": bucket, "Key": key}
+    if version_id:
+        kwargs["VersionId"] = version_id
+    logger.info(
+        "S3 HeadObject s3://%s/%s%s",
+        bucket,
+        key,
+        f" VersionId={version_id}" if version_id else "",
+    )
+    return dict(client.head_object(**kwargs))
 
 
 def list_objects(client: Any, bucket: str, *, prefix: str = "") -> list[str]:
@@ -91,18 +124,78 @@ def list_objects(client: Any, bucket: str, *, prefix: str = "") -> list[str]:
     return keys
 
 
-def delete_object(client: Any, bucket: str, key: str) -> None:
-    logger.info("S3 DeleteObject s3://%s/%s", bucket, key)
-    client.delete_object(Bucket=bucket, Key=key)
-
-
-def copy_object(client: Any, bucket: str, source_key: str, dest_key: str) -> None:
-    logger.info("S3 CopyObject s3://%s/%s -> s3://%s/%s", bucket, source_key, bucket, dest_key)
-    client.copy_object(
-        Bucket=bucket,
-        CopySource={"Bucket": bucket, "Key": source_key},
-        Key=dest_key,
+def list_objects_delimited(
+    client: Any,
+    bucket: str,
+    *,
+    prefix: str = "",
+    delimiter: str = "/",
+) -> tuple[list[str], list[str]]:
+    """ListObjectsV2 with delimiter; returns (keys, common_prefixes)."""
+    logger.info(
+        "S3 ListObjects s3://%s prefix=%r delimiter=%r",
+        bucket,
+        prefix,
+        delimiter,
     )
+    kwargs: dict[str, Any] = {"Bucket": bucket, "Delimiter": delimiter}
+    if prefix:
+        kwargs["Prefix"] = prefix
+    resp = client.list_objects_v2(**kwargs)
+    keys = [str(item["Key"]) for item in resp.get("Contents") or []]
+    prefixes = [str(item["Prefix"]) for item in resp.get("CommonPrefixes") or []]
+    logger.info(
+        "S3 ListObjects s3://%s -> %s key(s), %s prefix(es)",
+        bucket,
+        len(keys),
+        len(prefixes),
+    )
+    return keys, prefixes
+
+
+def delete_object(
+    client: Any,
+    bucket: str,
+    key: str,
+    *,
+    version_id: str | None = None,
+    if_match: str | None = None,
+) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {"Bucket": bucket, "Key": key}
+    if version_id:
+        kwargs["VersionId"] = version_id
+    if if_match:
+        kwargs["IfMatch"] = if_match
+    logger.info(
+        "S3 DeleteObject s3://%s/%s%s%s",
+        bucket,
+        key,
+        f" VersionId={version_id}" if version_id else "",
+        f" IfMatch={if_match}" if if_match else "",
+    )
+    return dict(client.delete_object(**kwargs) or {})
+
+
+def copy_object(
+    client: Any,
+    bucket: str,
+    source_key: str,
+    dest_key: str,
+    *,
+    source_version_id: str | None = None,
+) -> None:
+    source: dict[str, str] = {"Bucket": bucket, "Key": source_key}
+    if source_version_id:
+        source["VersionId"] = source_version_id
+    logger.info(
+        "S3 CopyObject s3://%s/%s%s -> s3://%s/%s",
+        bucket,
+        source_key,
+        f"@{source_version_id}" if source_version_id else "",
+        bucket,
+        dest_key,
+    )
+    client.copy_object(Bucket=bucket, CopySource=source, Key=dest_key)
 
 
 def delete_objects(client: Any, bucket: str, keys: list[str]) -> None:
@@ -304,3 +397,37 @@ def get_bucket_lifecycle(client: Any, bucket: str) -> list[dict[str, Any]]:
 def delete_bucket_lifecycle(client: Any, bucket: str) -> None:
     logger.info("S3 DeleteBucketLifecycle s3://%s", bucket)
     client.delete_bucket_lifecycle(Bucket=bucket)
+
+
+# --- CORS / ACL / Object Lock (optional APIs; tests skip if unsupported) ---
+
+
+def put_bucket_cors(client: Any, bucket: str, rules: list[dict[str, Any]]) -> None:
+    logger.info("S3 PutBucketCors s3://%s (%s rules)", bucket, len(rules))
+    client.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": rules})
+
+
+def get_bucket_cors(client: Any, bucket: str) -> list[dict[str, Any]]:
+    logger.info("S3 GetBucketCors s3://%s", bucket)
+    resp = client.get_bucket_cors(Bucket=bucket)
+    return [dict(item) for item in resp.get("CORSRules") or []]
+
+
+def delete_bucket_cors(client: Any, bucket: str) -> None:
+    logger.info("S3 DeleteBucketCors s3://%s", bucket)
+    client.delete_bucket_cors(Bucket=bucket)
+
+
+def get_bucket_acl(client: Any, bucket: str) -> dict[str, Any]:
+    logger.info("S3 GetBucketAcl s3://%s", bucket)
+    return dict(client.get_bucket_acl(Bucket=bucket))
+
+
+def get_object_acl(client: Any, bucket: str, key: str) -> dict[str, Any]:
+    logger.info("S3 GetObjectAcl s3://%s/%s", bucket, key)
+    return dict(client.get_object_acl(Bucket=bucket, Key=key))
+
+
+def get_object_lock_configuration(client: Any, bucket: str) -> dict[str, Any]:
+    logger.info("S3 GetObjectLockConfiguration s3://%s", bucket)
+    return dict(client.get_object_lock_configuration(Bucket=bucket))

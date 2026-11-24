@@ -1,7 +1,8 @@
-# Sanity — S3-TC-001 … S3-TC-006
+# Sanity — S3-TC-001 … S3-TC-009, S3-TC-015 … S3-TC-016
 
 **Pytest:** `tests/s3/sanity/test_s3_io.py`
 **Prerequisites:** [00-common-setup.md](00-common-setup.md) + [00b-scale-cluster-validation.md](00b-scale-cluster-validation.md) helpers loaded.
+**Source note:** TC-007…009 / 015–016 borrow behaviors from ceph-qe-scripts `rgw/v2` / `aws` (byte-range, listing, naming, conditional delete) reimplemented for CES S3 on Scale.
 
 ```bash
 export KEY="sanity-$(date +%s)-$$"
@@ -322,3 +323,177 @@ s3api delete-object --bucket "${S3_BUCKET}" --key "${KEY}" 2>/dev/null || true
 path=$(scale_find_object "${KEY}" || true); test -z "${path}" && echo "SCALE_OBJECT_GONE_OK"
 rm -f /tmp/s3-tc-006.body /tmp/s3-tc-006.got
 ```
+
+---
+
+## S3-TC-007 — GetObject byte range
+
+| Field | Value |
+|-------|-------|
+| **Objective** | `Range` on GetObject returns the requested slice; out-of-range fails |
+| **Automated** | `test_get_object_byte_range` |
+
+### Steps — client
+
+```bash
+python3 -c 'open("/tmp/s3-tc-007.body","wb").write(b"0123456789abcdef")'
+s3api put-object --bucket "${S3_BUCKET}" --key "${KEY}" --body /tmp/s3-tc-007.body
+s3api get-object --bucket "${S3_BUCKET}" --key "${KEY}" --range bytes=0-3 /tmp/s3-tc-007.r0
+s3api get-object --bucket "${S3_BUCKET}" --key "${KEY}" --range bytes=4-9 /tmp/s3-tc-007.r1
+test "$(cat /tmp/s3-tc-007.r0)" = "0123" && echo "RANGE_HEAD_OK"
+test "$(cat /tmp/s3-tc-007.r1)" = "456789" && echo "RANGE_MID_OK"
+s3api get-object --bucket "${S3_BUCKET}" --key "${KEY}" --range bytes=100-200 /tmp/out 2>&1 | tee /tmp/s3-tc-007.bad
+echo "bad_exit=$?"
+```
+
+### Expected result / Validation
+
+| Check | Pass if |
+|-------|---------|
+| RANGE_HEAD_OK / RANGE_MID_OK | printed |
+| bad_exit | non-zero (`InvalidRange` / similar) |
+
+### Acceptance
+
+Valid ranges match slices; invalid range errors. Skip only if Range is NotImplemented.
+
+### Cleanup
+
+```bash
+s3api delete-object --bucket "${S3_BUCKET}" --key "${KEY}" 2>/dev/null || true
+rm -f /tmp/s3-tc-007.*
+```
+
+---
+
+## S3-TC-008 — ListObjects prefix and delimiter
+
+| Field | Value |
+|-------|-------|
+| **Objective** | Prefix filters keys; delimiter returns CommonPrefixes |
+| **Automated** | `test_list_objects_prefix_and_delimiter` |
+
+### Steps — client
+
+```bash
+PREF="${KEY}/"
+s3api put-object --bucket "${S3_BUCKET}" --key "${PREF}root.txt" --body <(echo root)
+s3api put-object --bucket "${S3_BUCKET}" --key "${PREF}dir-a/one.txt" --body <(echo a1)
+s3api put-object --bucket "${S3_BUCKET}" --key "${PREF}dir-a/two.txt" --body <(echo a2)
+s3api put-object --bucket "${S3_BUCKET}" --key "${PREF}dir-b/x.txt" --body <(echo b)
+s3api list-objects-v2 --bucket "${S3_BUCKET}" --prefix "${PREF}" --query "Contents[].Key" --output text
+s3api list-objects-v2 --bucket "${S3_BUCKET}" --prefix "${PREF}" --delimiter / \
+  --query "[Contents[].Key,CommonPrefixes[].Prefix]" --output text
+```
+
+### Expected result / Validation
+
+| Check | Pass if |
+|-------|---------|
+| prefix list | four keys under `${PREF}` |
+| delimited | includes `${PREF}root.txt` and CommonPrefixes `dir-a/`, `dir-b/` |
+
+### Acceptance
+
+Prefix and delimiter listing match the tree; keys deleted in cleanup.
+
+### Cleanup
+
+```bash
+s3api delete-objects --bucket "${S3_BUCKET}" --delete "Objects=[{Key=${PREF}root.txt},{Key=${PREF}dir-a/one.txt},{Key=${PREF}dir-a/two.txt},{Key=${PREF}dir-b/x.txt}]" 2>/dev/null || true
+```
+
+---
+
+## S3-TC-009 — Bucket name validation
+
+| Field | Value |
+|-------|-------|
+| **Objective** | Valid CreateBucket works; invalid DNS names are rejected |
+| **Automated** | `test_bucket_name_validation` |
+
+### Steps — client
+
+```bash
+VALID="zyp-bkt-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:10])')"
+s3api create-bucket --bucket "${VALID}"; echo "valid_exit=$?"
+s3api delete-bucket --bucket "${VALID}"; echo "delete_exit=$?"
+for BAD in ab BadName bad_bucket .starts-with-dot ends-with-dash- has..doubledot; do
+  s3api create-bucket --bucket "${BAD}" 2>&1 | tee "/tmp/s3-tc-009.${BAD}.err" || echo "REJECTED ${BAD}"
+done
+```
+
+### Expected result / Validation
+
+| Check | Pass if |
+|-------|---------|
+| valid_exit / delete_exit | `0` |
+| each BAD | create fails (client validation or service error) |
+
+### Acceptance
+
+Valid ephemeral bucket create/delete succeeds; invalid names never stick. Skip if CreateBucket NotImplemented/AccessDenied for the account.
+
+### Cleanup
+
+```bash
+s3api delete-bucket --bucket "${VALID}" 2>/dev/null || true
+```
+
+---
+
+## S3-TC-015 — Object key name validation
+
+| Field | Value |
+|-------|-------|
+| **Objective** | Common safe/special object keys put/get; empty key rejected |
+| **Automated** | `test_object_key_name_validation` |
+
+### Steps — client
+
+```bash
+PREF="${KEY}"
+for SUFFIX in "plain.txt" "with space.txt" "plus+plus.txt" "dot.dot.txt" "under_score" "uni-café"; do
+  K="${PREF}/${SUFFIX}"
+  echo "body:${K}" > /tmp/s3-tc-010.body
+  s3api put-object --bucket "${S3_BUCKET}" --key "${K}" --body /tmp/s3-tc-010.body
+  s3api get-object --bucket "${S3_BUCKET}" --key "${K}" /tmp/s3-tc-010.got
+  diff -q /tmp/s3-tc-010.body /tmp/s3-tc-010.got && echo "KEY_OK ${SUFFIX}"
+done
+s3api put-object --bucket "${S3_BUCKET}" --key "" --body /tmp/s3-tc-010.body 2>&1 | tee /tmp/s3-tc-010.empty.err || echo "EMPTY_REJECTED"
+```
+
+### Expected result / Validation
+
+| Check | Pass if |
+|-------|---------|
+| KEY_OK … | each candidate round-trips |
+| EMPTY_REJECTED | empty key fails |
+
+### Acceptance
+
+Safe keys round-trip; empty key rejected; all keys deleted.
+
+### Cleanup
+
+```bash
+# delete each KEY under ${PREF}/… created above
+rm -f /tmp/s3-tc-010.*
+```
+
+---
+
+## S3-TC-016 — Conditional DeleteObject IfMatch
+
+| Field | Value |
+|-------|-------|
+| **Automated** | `test_conditional_delete_if_match` |
+| **Gated** | Skip if IfMatch not enforced / NotImplemented |
+
+### Steps
+
+Put object → Head ETag → Delete with wrong IfMatch (expect fail) → Delete with matching IfTag → GET fails.
+
+### Acceptance
+
+Precondition delete works when CES supports it; otherwise SKIP.

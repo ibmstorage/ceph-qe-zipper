@@ -8,17 +8,17 @@ output, and pass/fail checks without reading pytest source.
 |----------|----------|
 | **[00-common-setup.md](00-common-setup.md)** | Lab deploy, env vars, `mms3` key fetch, AWS CLI aliases, FS ownership, cleanup rules |
 | **[00b-scale-cluster-validation.md](00b-scale-cluster-validation.md)** | **Required** dual-plane checks: client S3 API **and** Scale (`mms3` / `mmces` / GPFS object hash + ownership) |
-| [01-sanity.md](01-sanity.md) | S3-TC-001 … 006 |
+| [01-sanity.md](01-sanity.md) | S3-TC-001 … 009, 015 … 016 |
 | [02-integrity.md](02-integrity.md) | S3-TC-010 … 013 |
 | [03-e2e.md](03-e2e.md) | S3-TC-020 … 021 |
 | [04-transport.md](04-transport.md) | S3-TC-030 … 031 |
 | [05-auth.md](05-auth.md) | S3-TC-040 … 046 |
 | [06-accounts.md](06-accounts.md) | S3-TC-050 … 053 |
 | [07-accounts-admin.md](07-accounts-admin.md) | S3-TC-060 … 071 |
-| [08-policy.md](08-policy.md) | S3-TC-080 … 081 |
-| [09-multipart.md](09-multipart.md) | S3-TC-090 … 096 |
+| [08-policy.md](08-policy.md) | S3-TC-080 … 086 |
+| [09-multipart.md](09-multipart.md) | S3-TC-090 … 097 |
 | [10-concurrency.md](10-concurrency.md) | S3-TC-100 … 104 |
-| [11-versioning.md](11-versioning.md) | S3-TC-110 … 111 |
+| [11-versioning.md](11-versioning.md) | S3-TC-110 … 114 |
 | [12-lifecycle.md](12-lifecycle.md) | S3-TC-120 |
 | [13-performance.md](13-performance.md) | S3-TC-130 … 131 |
 | [14-multiprotocol.md](14-multiprotocol.md) | S3-TC-140 … 141 |
@@ -60,7 +60,12 @@ See [00b-scale-cluster-validation.md](00b-scale-cluster-validation.md). Object T
 | S3-TC-004 | [01-sanity](01-sanity.md) | Copy object |
 | S3-TC-005 | [01-sanity](01-sanity.md) | Multi-object delete |
 | S3-TC-006 | [01-sanity](01-sanity.md) | Checksum round-trip |
-| S3-TC-010…013 | [02-integrity](02-integrity.md) | Integrity |
+| S3-TC-007 | [01-sanity](01-sanity.md) | GetObject byte range |
+| S3-TC-008 | [01-sanity](01-sanity.md) | ListObjects prefix/delimiter |
+| S3-TC-009 | [01-sanity](01-sanity.md) | Bucket name validation |
+| S3-TC-015 | [01-sanity](01-sanity.md) | Object key name validation |
+| S3-TC-016 | [01-sanity](01-sanity.md) | Conditional DeleteObject IfMatch |
+| S3-TC-010…014 | [02-integrity](02-integrity.md) | Integrity |
 | S3-TC-020…021 | [03-e2e](03-e2e.md) | E2E |
 | S3-TC-030…031 | [04-transport](04-transport.md) | HTTP/HTTPS |
 | S3-TC-040…046 | [05-auth](05-auth.md) | Auth |

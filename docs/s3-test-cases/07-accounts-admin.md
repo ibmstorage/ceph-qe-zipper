@@ -450,7 +450,8 @@ ssh_admin "rm -rf -- '${FS_MOUNT}/s3-acc/${RUN_ID}-np1' '${FS_MOUNT}/s3-acc/${RU
 NAME="zyp-acc-${RUN_ID}-ak"
 PATH_A="${FS_MOUNT}/s3-acc/${RUN_ID}-ak"
 ACCESS="AK$(python3 -c 'import uuid; print(uuid.uuid4().hex[:18].upper())')"
-SECRET="$(python3 -c 'import uuid; print(uuid.uuid4().hex + "Ab12")')"
+# mms3 requires secret length 40, alphanumeric (plus optional + /).
+SECRET="$(python3 -c 'import uuid; print(uuid.uuid4().hex + uuid.uuid4().hex[:8])')"
 fresh_path "${PATH_A}"
 mms3 account create "${NAME}" --uid "${ACC_UID}" --gid "${ACC_GID}" \
   --newBucketsPath "${PATH_A}" --accessKey "${ACCESS}" --secretKey "${SECRET}"

@@ -23,9 +23,10 @@ _SSH_LOG_MODE: SshLogMode = "summary"
 
 def set_ssh_log_mode(mode: str) -> None:
     """
-    ``summary`` (default): one INFO record describing the action on the host, with
-    command/stdout/stderr/exit as fields (no SSH START/END chrome).
-    ``full``: stream stdout/stderr live at INFO, then exit.
+    ``summary`` (default): one INFO record as
+    ``Running command: <cmd> on <host> (user)`` plus compact response/exit
+    (no SSH START/END chrome; empty streams omitted).
+    ``full``: same announce line, then stream stdout/stderr live, then exit.
     """
     global _SSH_LOG_MODE
     normalized = (mode or "summary").strip().lower()
@@ -208,7 +209,7 @@ class ParamikoRunner:
         # DEBUG always keeps the raw transcript for --log-file.
         detail_log = logger.debug
         console_log = logger.debug if quiet else logger.info
-        detail_log("%s on %s: %s", headline, host, display)
+        detail_log("%s on %s (%s): %s", headline, host, self._username, display)
         # Real remote command keeps secrets; logs/errors use the redacted display form.
         command = " ".join(shlex.quote(part) for part in argv)
         client = self._connect(host)
@@ -216,8 +217,12 @@ class ParamikoRunner:
         try:
             _stdin, stdout, stderr = client.exec_command(command)  # nosec B601
             if live:
-                console_log("%s on %s", headline, host)
-                console_log("  command: %s", display)
+                console_log(
+                    "Running command: %s on %s (%s)",
+                    display,
+                    host,
+                    self._username,
+                )
             out, err = _stream_remote_output(
                 host,
                 stdout,
@@ -229,7 +234,14 @@ class ParamikoRunner:
             )
             exit_status = stdout.channel.recv_exit_status()
             elapsed = time.monotonic() - started
-            detail_log("%s on %s exit=%s (%.1fs)", headline, host, exit_status, elapsed)
+            detail_log(
+                "%s on %s (%s) exit=%s (%.1fs)",
+                headline,
+                host,
+                self._username,
+                exit_status,
+                elapsed,
+            )
             block = format_ssh_result_block(
                 host,
                 display,
@@ -240,6 +252,7 @@ class ParamikoRunner:
                 hide_output=hide_output,
                 argv=argv,
                 action=headline,
+                username=self._username,
                 include_headline=not live,
                 include_bodies=not live,
             )
@@ -257,11 +270,12 @@ class ParamikoRunner:
         if not local.is_file():
             raise FileNotFoundError(f"installer file not found: {local}")
         logger.info(
-            "SFTP %s$ put %s -> %s (%s bytes)",
-            host,
+            "Running SFTP put: %s -> %s (%s bytes) on %s (%s)",
             local,
             remote_path,
             local.stat().st_size,
+            host,
+            self._username,
         )
         client = self._connect(host)
         try:
@@ -272,7 +286,12 @@ class ParamikoRunner:
                 sftp.close()
         finally:
             client.close()
-        logger.info("SFTP %s: put ok -> %s", host, remote_path)
+        logger.info(
+            "SFTP put done on %s (%s): ok -> %s",
+            host,
+            self._username,
+            remote_path,
+        )
 
     def _connect(self, host: str) -> Any:
         import paramiko  # type: ignore[import-untyped]
@@ -517,27 +536,26 @@ def format_ssh_result_block(
     hide_output: bool = False,
     argv: list[str] | None = None,
     action: str = "",
+    username: str = "root",
     include_headline: bool = True,
     include_bodies: bool = True,
 ) -> str:
     """
-    Context-first SSH result for the logger (no START/END chrome).
+    Compact SSH result for the logger (no START/END chrome).
 
-    Example::
+    Empty streams are omitted. Labels appear when both stdout and stderr have
+    content, or when only stderr is present (so it is not mistaken for success).
 
-        mms3 account create zyp-acc-1 on 10.243.36.93
-          command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 --uid 9101 ...
-          stdout:
-            ...
-          stderr:
-            (empty)
+    Example (stdout only)::
+
+        Running command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 … on 10.243.36.93 (root)
+          Account zyp-acc-1 created successfully
           exit: 0 (5.2s)
     """
+    _ = action  # DEBUG/callers only; INFO block uses Running command + host (user)
     lines: list[str] = []
-    headline = (action or "remote command").strip()
     if include_headline:
-        lines.append(f"{headline} on {host}")
-        lines.append(f"  command: {command}")
+        lines.append(f"Running command: {command} on {host} ({username})")
     if include_bodies:
         if hide_output:
             lines.append("  stdout: (redacted)")
@@ -545,16 +563,16 @@ def format_ssh_result_block(
         else:
             out_txt = redact_remote_text(stdout, argv=argv).rstrip()
             err_txt = redact_remote_text(stderr, argv=argv).rstrip()
-            lines.append("  stdout:")
-            if out_txt:
+            if out_txt and err_txt:
+                lines.append("  stdout:")
                 lines.extend(f"    {line}" for line in _capped_body_lines(out_txt))
-            else:
-                lines.append("    (empty)")
-            lines.append("  stderr:")
-            if err_txt:
+                lines.append("  stderr:")
                 lines.extend(f"    {line}" for line in _capped_body_lines(err_txt))
-            else:
-                lines.append("    (empty)")
+            elif out_txt:
+                lines.extend(f"  {line}" for line in _capped_body_lines(out_txt))
+            elif err_txt:
+                lines.append("  stderr:")
+                lines.extend(f"    {line}" for line in _capped_body_lines(err_txt))
     lines.append(f"  exit: {exit_status} ({elapsed:.1f}s)")
     return "\n".join(lines)
 

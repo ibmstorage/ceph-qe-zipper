@@ -65,7 +65,8 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    _TEST_LOG.info("========== TEST START %s ==========", item.nodeid)
+    # Leading newline avoids pytest -s mashing the nodeid into this line.
+    _TEST_LOG.info("\n========== TEST START %s ==========", item.nodeid)
 
 
 @pytest.hookimpl(hookwrapper=True)

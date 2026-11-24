@@ -45,7 +45,7 @@ def configure_logging(*, verbose: bool = False, log_file: str = "", ssh_log: str
         root.addHandler(file_handler)
         logging.getLogger(__name__).info("Logging to %s", path)
 
-    # Paramiko logs every connect/auth/sftp at INFO; keep our own SSH$ lines instead.
+    # Paramiko logs every connect/auth/sftp at INFO; keep our own Running command lines instead.
     # Applied even when root is DEBUG (-v) so Jenkins stays readable.
     for name in ("paramiko", "paramiko.transport", "paramiko.transport.sftp"):
         logging.getLogger(name).setLevel(logging.WARNING)

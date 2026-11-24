@@ -46,6 +46,11 @@ def _run_id() -> str:
     return uuid.uuid4().hex[:10]
 
 
+def _mms3_secret_key() -> str:
+    """40-char secret: alphanumeric only (mms3 rejects other lengths/charset)."""
+    return uuid.uuid4().hex + uuid.uuid4().hex[:8]
+
+
 def _ephemeral_account(run_id: str, suffix: str = "") -> tuple[str, int, int, str]:
     name = f"zyp-acc-{run_id}{suffix}"
     # Stay away from deploy defaults 9101 and scale-test bands.
@@ -363,9 +368,9 @@ def test_account_update_access_and_secret_keys(
         step("Create account %s and capture original keys", name)
         created = mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
         old = parse_mms3_access_secret(created, account_name=name)
-        # Generate keys matching common mms3 expectations (length/charset).
+        # Generate keys matching mms3 expectations (access ~20; secret exactly 40).
         new_access = f"ZY{uuid.uuid4().hex[:18].upper()}"
-        new_secret = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        new_secret = _mms3_secret_key()
         step("Rotate access/secret keys for account %s", name)
         mms3.account_update(name, access_key=new_access, secret_key=new_secret)
         listed = mms3.account_list(name)
@@ -451,7 +456,7 @@ def test_account_create_with_explicit_access_secret(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-ak"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     access = f"AK{uuid.uuid4().hex[:18].upper()}"
-    secret = uuid.uuid4().hex + "Ab12"
+    secret = _mms3_secret_key()
     try:
         step("Create account %s with caller-supplied access key", name)
         mms3.account_create(

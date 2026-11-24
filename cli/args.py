@@ -147,7 +147,8 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
         choices=["summary", "full"],
         default="summary",
         help=(
-            "SSH console style: summary (default) action-on-host with command/stdout/stderr/exit; "
+            "SSH console style: summary (default) "
+            "'Running command: <cmd> on <host> (user)' plus compact response/exit; "
             "full streams stdout/stderr live. Override with ZYPPER_SSH_LOG=summary|full."
         ),
     )

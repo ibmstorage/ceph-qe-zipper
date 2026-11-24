@@ -249,7 +249,7 @@ def test_current_stderr_handler_follows_sys_stderr(tmp_path, monkeypatch) -> Non
     import io
     import sys
 
-    from helpers.logging_setup import _CurrentStderrHandler, configure_logging
+    from helpers.logging_setup import configure_logging
 
     configure_logging(verbose=False, log_file=str(tmp_path / "run.log"))
     captured = io.StringIO()

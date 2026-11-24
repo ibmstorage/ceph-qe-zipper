@@ -106,9 +106,10 @@ def _teardown(args: Args) -> int:
 def build_run_tests_pytest_argv(args: Args, *, work_dir: str) -> list[str]:
     """Build pytest argv for ``ceph-zypper run-tests``.
 
-    Default ``-s`` so our console formatter prints TEST START / step / SSH / S3
-    once. Avoid ``--log-cli-level`` — it duplicates every INFO line and adds
-    ``live log setup/call`` chrome.
+    Do not force ``-s`` or ``--log-cli-level``: without ``-s``, pytest capture
+    hides console INFO (file ``--log-file`` still gets DEBUG). Pass ``-- -s``
+    when you want live TEST START / step / SSH / S3 lines. Avoid log_cli — it
+    duplicates every INFO line.
     """
     argv = [
         args.suite,
@@ -125,10 +126,7 @@ def build_run_tests_pytest_argv(args: Args, *, work_dir: str) -> list[str]:
         argv.extend(["--zypper-configuration", args.configuration])
     if args.ssh_log:
         argv.extend(["--ssh-log", args.ssh_log])
-    extra = list(args.pytest_args)
-    if not any(part == "-s" or part.startswith("--capture") for part in extra):
-        argv.append("-s")
-    argv.extend(extra)
+    argv.extend(args.pytest_args)
     return argv
 
 

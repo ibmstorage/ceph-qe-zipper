@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,17 @@ from framework.context.loader import ROOT
 from framework.context.run_manifest import env_work_root, load_run_manifest
 
 _TEST_LOG = logging.getLogger("ceph-zypper.tests")
+_OUTCOME_ATTR = "_zypper_call_outcome"
+
+
+def _banner_newline() -> None:
+    """Separate pytest ``-v`` nodeid from the next log line when ``-s`` is on.
+
+    Must be a raw write *before* the formatted log record — a ``\\n`` inside
+    the message still leaves ``nodeid TIMESTAMP | INFO | … |`` on one line.
+    """
+    sys.stderr.write("\n")
+    sys.stderr.flush()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -65,6 +77,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
+    _banner_newline()
     _TEST_LOG.info("========== TEST START %s ==========", item.nodeid)
 
 
@@ -74,11 +87,16 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]):
     report = outcome.get_result()
     if report.when != "call":
         return
-    _TEST_LOG.info(
-        "========== TEST END %s [%s] ==========",
-        item.nodeid,
-        str(report.outcome).upper(),
-    )
+    # Stash only — logging here runs *after* capture and leaked onto the
+    # console even without ``-s``. Emit the banner from teardown instead.
+    setattr(item, _OUTCOME_ATTR, str(report.outcome).upper())
+
+
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
+    del nextitem
+    outcome = getattr(item, _OUTCOME_ATTR, "UNKNOWN")
+    _banner_newline()
+    _TEST_LOG.info("========== TEST END %s [%s] ==========", item.nodeid, outcome)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

@@ -225,7 +225,7 @@ def test_redact_remote_line_state_machine() -> None:
 
 
 def test_configure_logging_file_is_debug(tmp_path, monkeypatch) -> None:
-    from helpers.logging_setup import configure_logging
+    from helpers.logging_setup import _CurrentStderrHandler, configure_logging
 
     log_path = tmp_path / "run.log"
     configure_logging(verbose=False, log_file=str(log_path), ssh_log="summary")
@@ -241,6 +241,21 @@ def test_configure_logging_file_is_debug(tmp_path, monkeypatch) -> None:
     ]
     assert console
     assert console[0].level == logging.INFO
+    assert isinstance(console[0], _CurrentStderrHandler)
+
+
+def test_current_stderr_handler_follows_sys_stderr(tmp_path, monkeypatch) -> None:
+    """Console handler must not freeze the pre-capture stderr (pytest -s)."""
+    import io
+    import sys
+
+    from helpers.logging_setup import _CurrentStderrHandler, configure_logging
+
+    configure_logging(verbose=False, log_file=str(tmp_path / "run.log"))
+    captured = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", captured)
+    logging.getLogger("ceph-zypper.tests").info("banner-line")
+    assert "banner-line" in captured.getvalue()
 
 
 def test_cli_accepts_ssh_log() -> None:

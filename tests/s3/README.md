@@ -32,6 +32,8 @@ Jenkins shows *what the case is doing*, not only remote argv. Do not log secrets
 ``library/s3/client.py`` also emits INFO for each S3 API helper call (ListBuckets,
 PutObject, GetObject, multipart, policy, versioning, lifecycle, and the other helpers).
 
-``ceph-zypper run-tests`` enables ``-s`` by default so these lines print once via
-our console formatter. Do not also pass ``--log-cli-level`` (that duplicates INFO
-and adds ``live log setup/call`` chrome).
+Pass ``ceph-zypper run-tests … -- -s`` for live console lines. Without ``-s``,
+pytest capture hides them (``--log-file`` still has DEBUG). Do not use
+``--log-cli-level`` (duplicates INFO). Console logging follows current
+``sys.stderr`` so capture works; TEST START/END write a raw newline before
+the formatted banner so ``-v`` nodeids do not mash onto that line with ``-s``.

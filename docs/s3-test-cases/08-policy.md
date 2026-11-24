@@ -119,8 +119,11 @@ rm -f /tmp/s3-tc-081.body /tmp/s3-tc-081.denied /tmp/s3-tc-081.got /tmp/s3-deny-
 
 If a prior run used Deny-all and even `delete-bucket-policy` fails:
 
-1. Prefer recreating the deploy bucket via `mms3 bucket delete` / `mms3 bucket create` (only if safe for the lab), **or**
-2. Redeploy / re-run `ces_s3_setup` for the env, **or**
-3. Ask Scale/NooBaa admin to clear the policy from the service side.
+1. Live pytest session fixture `ensure_s3_bucket_api_writable` probes PutObject and
+   auto-recreates the shared `zypper-test` bucket via `mms3` when policy clear fails.
+2. Prefer recreating the deploy bucket via `mms3 bucket delete` / `mms3 bucket create`
+   (only if safe for the lab), **or**
+3. Redeploy / re-run `ces_s3_setup` for the env, **or**
+4. Ask Scale/NooBaa admin to clear the policy from the service side.
 
 Then re-run S3-TC-080/081 with the **object-IO-only** policy above.

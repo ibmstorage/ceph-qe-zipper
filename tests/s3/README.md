@@ -23,3 +23,9 @@ Every test function docstring must include:
 Module docstrings name the suite, markers, and TC ID range.
 
 Do not ship smoke-only tests (no assert beyond “no exception”).
+
+## Step logging
+
+Use ``tests.s3._support.step(...)`` for short TC phase lines (create / verify / cleanup).
+Those sit under pytest ``TEST START`` / ``TEST END`` and above library/SSH detail so
+Jenkins shows *what the case is doing*, not only remote argv. Do not log secrets.

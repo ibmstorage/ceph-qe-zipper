@@ -6,7 +6,39 @@ import pytest
 
 from helpers.ssh import RecordingRunner
 from library.scale.exceptions import UnsupportedScaleCommand
-from library.scale.mms3 import MmS3, parse_mms3_access_secret
+from library.scale.mms3 import MmS3, parse_mms3_access_secret, raise_if_mms3_failed
+
+
+def test_raise_if_mms3_failed_on_soft_create() -> None:
+    out = (
+        "Failed to create account zyp-acc-x.\n"
+        "Reason: Failed to create account directory at path /ibm/fs/s3-acc/x.,\n"
+        " Error: exit status 1\n"
+    )
+    with pytest.raises(RuntimeError, match="Failed to create account"):
+        raise_if_mms3_failed(out, ["/usr/lpp/mmfs/bin/mms3", "account", "create", "zyp-acc-x"])
+
+
+def test_raise_if_mms3_failed_skips_list_missing() -> None:
+    out = "Failed to list account zyp-missing. Error: Account does not exist\n"
+    # list is not mutating — callers interpret missing accounts.
+    raise_if_mms3_failed(out, ["/usr/lpp/mmfs/bin/mms3", "account", "list", "zyp-missing"])
+
+
+def test_mms3_account_create_raises_on_soft_fail() -> None:
+    class SoftFailRunner(RecordingRunner):
+        def run(self, host: str, argv: list[str], *, secret: bool = False, action: str = "") -> str:
+            super().run(host, argv, secret=secret, action=action)
+            if argv[1:3] == ["account", "create"]:
+                return (
+                    "Failed to create account zyp-acc-x.\n"
+                    "Reason: Failed to create account directory at path /p.,\n"
+                )
+            return ""
+
+    s3 = MmS3(SoftFailRunner(), "h", binary="/usr/lpp/mmfs/bin/mms3")
+    with pytest.raises(RuntimeError, match="Failed to create account"):
+        s3.account_create("zyp-acc-x", uid=1, gid=1, new_buckets_path="/p")
 
 
 def test_parse_mms3_access_secret() -> None:

@@ -13,7 +13,6 @@ from typing import Any, Literal, Protocol
 
 logger = logging.getLogger(__name__)
 
-_OUTPUT_RULE = "-" * 72
 _PRIVATE_KEY_BEGIN = re.compile(r"^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----$")
 _PRIVATE_KEY_END = re.compile(r"^-----END [A-Z0-9 ]*PRIVATE KEY-----$")
 _KEYISH_TOKEN = re.compile(r"^[A-Za-z0-9+/=]{16,}$")
@@ -23,7 +22,11 @@ _SSH_LOG_MODE: SshLogMode = "summary"
 
 
 def set_ssh_log_mode(mode: str) -> None:
-    """``summary`` (default): one-line INFO, full blocks at DEBUG. ``full``: today's INFO blocks."""
+    """
+    ``summary`` (default): one INFO record describing the action on the host, with
+    command/stdout/stderr/exit as fields (no SSH START/END chrome).
+    ``full``: stream stdout/stderr live at INFO, then exit.
+    """
     global _SSH_LOG_MODE
     normalized = (mode or "summary").strip().lower()
     if normalized not in {"summary", "full"}:
@@ -39,11 +42,12 @@ def get_ssh_log_mode() -> SshLogMode:
 
 
 class CommandRunner(Protocol):
-    def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
+    def run(self, host: str, argv: list[str], *, secret: bool = False, action: str = "") -> str:
         """Execute argv on host. Implementations must not join argv into a shell.
 
-        When ``secret`` is true (or argv looks like reading a private key), stdout
-        is not written to the log — only a redacted placeholder is.
+        ``action`` is a short human context line (what the caller is doing). When
+        empty, a short argv summary is used. When ``secret`` is true (or argv looks
+        like reading a private key), stdout is not written to the log.
         """
 
     def put(self, host: str, local_path: str, remote_path: str) -> None:
@@ -62,8 +66,8 @@ class RecordingRunner:
         # CES IP → node name for ``mmces address list`` / ``move`` unit stubs.
         self._ces_address_owners: dict[str, str] = {}
 
-    def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
-        del secret  # RecordingRunner never logs; flag kept for Protocol parity.
+    def run(self, host: str, argv: list[str], *, secret: bool = False, action: str = "") -> str:
+        del secret, action  # RecordingRunner never logs; flags kept for Protocol parity.
         if (
             not isinstance(argv, list)
             or not argv
@@ -186,7 +190,7 @@ class ParamikoRunner:
         self._key_path = str(path)
         self._username = username
 
-    def run(self, host: str, argv: list[str], *, secret: bool = False) -> str:
+    def run(self, host: str, argv: list[str], *, secret: bool = False, action: str = "") -> str:
         if (
             not isinstance(argv, list)
             or not argv
@@ -198,57 +202,52 @@ class ParamikoRunner:
         hide_output = secret or argv_reads_private_key(argv)
         housekeeping = is_housekeeping_argv(argv)
         quiet = hide_output or is_probe_argv(argv) or housekeeping
-        summary = get_ssh_log_mode() == "summary" and not quiet
+        live = get_ssh_log_mode() == "full" and not quiet
         display = format_argv_for_log(argv)
-        short = format_argv_short(argv)
-        # Full transcript at DEBUG; INFO is one-liner (summary) or full block (full).
+        headline = (action or format_argv_short(argv)).strip() or display
+        # DEBUG always keeps the raw transcript for --log-file.
         detail_log = logger.debug
         console_log = logger.debug if quiet else logger.info
-        detail_log("SSH %s$ %s", host, display)
-        if not summary and not quiet:
-            console_log("SSH %s$ %s", host, display)
+        detail_log("%s on %s: %s", headline, host, display)
         # Real remote command keeps secrets; logs/errors use the redacted display form.
         command = " ".join(shlex.quote(part) for part in argv)
         client = self._connect(host)
         started = time.monotonic()
         try:
             _stdin, stdout, stderr = client.exec_command(command)  # nosec B601
-            stream_to_console = not hide_output and not quiet and not summary
-            if stream_to_console:
-                console_log("SSH %s %s", host, _OUTPUT_RULE)
+            if live:
+                console_log("%s on %s", headline, host)
+                console_log("  command: %s", display)
             out, err = _stream_remote_output(
                 host,
                 stdout,
                 stderr,
                 log_output=not hide_output,
-                log_line=detail_log if (quiet or summary) else console_log,
+                log_line=console_log if (live and not hide_output) else detail_log,
                 argv=argv,
+                live=live,
             )
             exit_status = stdout.channel.recv_exit_status()
             elapsed = time.monotonic() - started
-            if stream_to_console:
-                console_log("SSH %s %s", host, _OUTPUT_RULE)
-            detail_log("SSH %s exit=%s (%.1fs)", host, exit_status, elapsed)
+            detail_log("%s on %s exit=%s (%.1fs)", headline, host, exit_status, elapsed)
+            block = format_ssh_result_block(
+                host,
+                display,
+                out,
+                err,
+                exit_status=exit_status,
+                elapsed=elapsed,
+                hide_output=hide_output,
+                argv=argv,
+                action=headline,
+                include_headline=not live,
+                include_bodies=not live,
+            )
             if exit_status != 0:
+                logger.error("%s", block)
                 detail = _safe_failure_detail(err or out, hide_output=hide_output, argv=argv)
-                logger.error(
-                    "SSH %s$ %s\n%s\nSSH %s exit=%s (%.1fs)",
-                    host,
-                    display,
-                    _format_failure_transcript(
-                        host, err or out, hide_output=hide_output, argv=argv
-                    ),
-                    host,
-                    exit_status,
-                    elapsed,
-                )
                 raise RuntimeError(f"SSH {host} failed ({exit_status}): {display}\n{detail}")
-            if quiet:
-                detail_log("SSH %s  %s  exit=%s (%.1fs)", host, short, exit_status, elapsed)
-            elif summary:
-                console_log("SSH %s  %s  exit=%s (%.1fs)", host, short, exit_status, elapsed)
-            else:
-                console_log("SSH %s exit=%s (%.1fs)", host, exit_status, elapsed)
+            console_log("%s", block)
             return out
         finally:
             client.close()
@@ -483,6 +482,9 @@ def redact_remote_line(line: str, *, in_private_key: bool) -> tuple[str | None, 
     return (stripped, False)
 
 
+_SSH_CONSOLE_LINE_CAP = 80
+
+
 def _safe_failure_detail(text: str, *, hide_output: bool, argv: list[str] | None = None) -> str:
     if hide_output:
         return "(output redacted)"
@@ -490,16 +492,71 @@ def _safe_failure_detail(text: str, *, hide_output: bool, argv: list[str] | None
     return cleaned or "(no output)"
 
 
-def _format_failure_transcript(
-    host: str, text: str, *, hide_output: bool, argv: list[str] | None = None
+def _capped_body_lines(text: str, *, limit: int = _SSH_CONSOLE_LINE_CAP) -> list[str]:
+    lines = text.splitlines()
+    if len(lines) <= limit:
+        return lines
+    head = limit // 2
+    tail = limit - head
+    omitted = len(lines) - limit
+    return [
+        *lines[:head],
+        f"… ({omitted} more lines; see DEBUG / --log-file) …",
+        *lines[-tail:],
+    ]
+
+
+def format_ssh_result_block(
+    host: str,
+    command: str,
+    stdout: str,
+    stderr: str,
+    *,
+    exit_status: int,
+    elapsed: float,
+    hide_output: bool = False,
+    argv: list[str] | None = None,
+    action: str = "",
+    include_headline: bool = True,
+    include_bodies: bool = True,
 ) -> str:
-    if hide_output:
-        return f"{host} | (output redacted)"
+    """
+    Context-first SSH result for the logger (no START/END chrome).
+
+    Example::
+
+        mms3 account create zyp-acc-1 on 10.243.36.93
+          command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 --uid 9101 ...
+          stdout:
+            ...
+          stderr:
+            (empty)
+          exit: 0 (5.2s)
+    """
     lines: list[str] = []
-    for raw in redact_remote_text(text, argv=argv).splitlines():
-        if raw.strip():
-            lines.append(f"{host} | {raw}")
-    return "\n".join(lines) if lines else f"{host} | (no output)"
+    headline = (action or "remote command").strip()
+    if include_headline:
+        lines.append(f"{headline} on {host}")
+        lines.append(f"  command: {command}")
+    if include_bodies:
+        if hide_output:
+            lines.append("  stdout: (redacted)")
+            lines.append("  stderr: (redacted)")
+        else:
+            out_txt = redact_remote_text(stdout, argv=argv).rstrip()
+            err_txt = redact_remote_text(stderr, argv=argv).rstrip()
+            lines.append("  stdout:")
+            if out_txt:
+                lines.extend(f"    {line}" for line in _capped_body_lines(out_txt))
+            else:
+                lines.append("    (empty)")
+            lines.append("  stderr:")
+            if err_txt:
+                lines.extend(f"    {line}" for line in _capped_body_lines(err_txt))
+            else:
+                lines.append("    (empty)")
+    lines.append(f"  exit: {exit_status} ({elapsed:.1f}s)")
+    return "\n".join(lines)
 
 
 def redact_remote_text(text: str, *, argv: list[str] | None = None) -> str:
@@ -527,20 +584,22 @@ def _stream_remote_output(
     log_output: bool = True,
     log_line: Any = None,
     argv: list[str] | None = None,
+    live: bool = False,
 ) -> tuple[str, str]:
     """
     Stream remote stdout/stderr line-by-line while the command runs.
 
-    Body lines are logged as ``<host> | <line>``. Private key material and mms3
-    access/secret tokens are never logged. The returned strings are **raw**
-    (unredacted) so callers can parse keys.
+    When ``live`` is true, body lines are logged as ``stdout: …`` / ``stderr: …``.
+    Private key material and mms3 access/secret tokens are never logged. The
+    returned strings are **raw** (unredacted) so callers can parse keys.
     """
+    del host  # host is reserved for callers; live lines use stdout:/stderr: labels.
     emit = log_line if log_line is not None else logger.info
     scrub_mms3 = argv_may_emit_mms3_keys(argv or [])
     out_chunks: list[str] = []
     err_chunks: list[str] = []
 
-    def _pump(stream: Any, chunks: list[str]) -> None:
+    def _pump(stream: Any, chunks: list[str], *, label: str) -> None:
         in_key = False
         while True:
             line = stream.readline()
@@ -549,12 +608,16 @@ def _stream_remote_output(
             text = line if isinstance(line, str) else line.decode(errors="replace")
             chunks.append(text)
             shown, in_key = redact_remote_line(text, in_private_key=in_key)
-            if log_output and shown is not None:
+            if live and log_output and shown is not None:
                 logged = redact_mms3_keys_in_line(shown) if scrub_mms3 else shown
-                emit("%s | %s", host, logged)
+                emit("%s: %s", label, logged)
 
-    out_thread = threading.Thread(target=_pump, args=(stdout, out_chunks), daemon=True)
-    err_thread = threading.Thread(target=_pump, args=(stderr, err_chunks), daemon=True)
+    out_thread = threading.Thread(
+        target=_pump, args=(stdout, out_chunks), kwargs={"label": "stdout"}, daemon=True
+    )
+    err_thread = threading.Thread(
+        target=_pump, args=(stderr, err_chunks), kwargs={"label": "stderr"}, daemon=True
+    )
     out_thread.start()
     err_thread.start()
     out_thread.join()

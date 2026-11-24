@@ -45,4 +45,16 @@ RHEL BYOL custom images often have no files under `/etc/yum.repos.d`. When `os.*
 
 `prepare_nodes` calls `workflows.scale.peer_ssh.ensure_mesh_ssh_for_cluster` for **full-mesh** root SSH (required by `spectrumscale install --precheck`): shared keypair on every Scale node, `/etc/hosts`, `known_hosts`, and BatchMode verify for every hostname pair. There is no separate CLI — mesh SSH is part of `ceph-zypper deploy`. The shared root key is created once on the admin/donor VSI (`test -f /root/.ssh/id_rsa || ssh-keygen`) and reused on continue-deploy; it is not stored on the controller. Fetching that private key uses `secret=True` so PEM material never appears in Jenkins logs. Re-running deploy without `--fresh` re-applies mesh. After adding a node in code/tests, call `ensure_mesh_ssh(nodes, runner, key_donor=admin)` with the full membership list.
 
-SSH logging (default `--ssh-log summary`): one INFO line per call (`SSH <host>  <short argv>  exit=<n> (<seconds>s)`). Use `--ssh-log full` for the previous ruled command → output → exit blocks on the console. Full argv, streamed output, and exit lines always go to DEBUG (captured by `--log-file`). Path probes (`test -x`, toolkit `ls`) and housekeeping (`mkdir`/`chown`/`rm`/…) stay at DEBUG. Private-key PEM blocks and `mms3 account` access/secret key tokens are redacted in logs only (return values stay raw). Pytest wraps each case with `==== START|END <nodeid> ====` so SSH lines nest under the active test.
+SSH logging uses the standard logger (`helpers.ssh`). Callers pass an `action` (what the library/workflow is doing); default `--ssh-log summary` logs that context with the host and execution detail:
+
+```
+mms3 account create zyp-acc-1 on 10.243.36.93
+  command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 …
+  stdout:
+    …
+  stderr:
+    (empty)
+  exit: 0 (5.2s)
+```
+
+There is no SSH START/END chrome. `--ssh-log full` streams stdout/stderr live. Failures use the same shape at ERROR. Path probes and housekeeping stay at DEBUG. Private-key PEM and `mms3 account` key tokens are redacted in logs only. Pytest wraps each case with `TEST START` / `TEST END [PASSED|FAILED|SKIPPED]`.

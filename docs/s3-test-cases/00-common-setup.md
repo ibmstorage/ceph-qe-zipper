@@ -163,8 +163,8 @@ P0 subset:
 |------|--------|
 | Unique keys | Always use a fresh `$KEY` (or `$KEY-<suffix>`) so runs are idempotent |
 | Shared bucket | Prefer deleting only keys you created; do not wipe unrelated objects |
-| Ephemeral accounts | Only under `${FS_MOUNT}/s3-acc/`, `…/s3-scale/`, `…/s3-iso-`; never `rm -rf` `${S3_BUCKETS_PATH}` |
-| Policies | If a Deny policy locks the bucket, delete it before other TCs (see [08-policy.md](08-policy.md)) |
+| Ephemeral accounts | Only under `${FS_MOUNT}/s3-acc/`, `…/s3-scale/`, `…/s3-iso-`; never `rm -rf` `${S3_BUCKETS_PATH}`. Ensure parent dirs exist (`mkdir -p …/s3-acc`) but leave the leaf for `mms3` to create |
+| Policies | If a Deny policy locks the bucket, delete it before other TCs (see [08-policy.md](08-policy.md)). Live runs auto-recreate `zypper-test` when PutObject stays AccessDenied |
 | Secrets | Do not paste real keys into git / tickets |
 
 Restore default HTTP endpoint after HTTPS TCs:

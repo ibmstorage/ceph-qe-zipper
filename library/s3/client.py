@@ -29,6 +29,17 @@ def build_s3_client(cfg: S3ClientConfig) -> Any:
         from botocore.client import Config
     except ImportError as exc:  # pragma: no cover - optional until installed
         raise RuntimeError("boto3 is required for CES S3 API tests; pip install boto3") from exc
+    # Default boto3 CRC32 request checksums confuse older NooBaa/CES S3 builds.
+    config_kwargs: dict[str, Any] = {"s3": {"addressing_style": cfg.addressing_style}}
+    try:
+        config = Config(
+            **config_kwargs,
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        )
+    except TypeError:
+        # botocore older than checksum kwargs
+        config = Config(**config_kwargs)
     return boto3.client(
         "s3",
         endpoint_url=cfg.endpoint_url,
@@ -36,7 +47,7 @@ def build_s3_client(cfg: S3ClientConfig) -> Any:
         aws_secret_access_key=cfg.secret_key,
         region_name=cfg.region_name,
         verify=cfg.verify_ssl,
-        config=Config(s3={"addressing_style": cfg.addressing_style}),
+        config=config,
     )
 
 

@@ -15,8 +15,8 @@ def configure_logging(*, verbose: bool = False, log_file: str = "", ssh_log: str
     Set console (and optional file) logging. Safe to call once at CLI start.
 
     Console stays INFO unless ``-v`` (DEBUG). When ``--log-file`` is set, the
-    file always captures DEBUG so summary SSH mode still keeps full transcripts
-    on disk. Optional ``ssh_log`` selects ``summary`` (default) or ``full``.
+    file always captures DEBUG. Optional ``ssh_log`` selects ``summary``
+    (labeled blocks, default) or ``full`` (live stream).
     """
     if ssh_log:
         from helpers.ssh import set_ssh_log_mode

@@ -96,15 +96,40 @@ def parse_s3_port(config_list_output: str, *, default: int = S3_DEFAULT_PORT) ->
 
 
 def account_exists(list_output: str, account_name: str) -> bool:
+    """True when ``mms3 account list`` shows a table row for ``account_name``.
+
+    Do not match error text such as
+    ``Failed to list account zyp-acc-…. Error: Account does not exist``.
+    """
+    name = (account_name or "").strip()
+    if not name:
+        return False
     for line in (list_output or "").splitlines():
-        if line.strip().startswith(account_name) or f" {account_name} " in f" {line} ":
-            return account_name in line.split()
-    return account_name in (list_output or "")
+        stripped = line.strip()
+        if not stripped or stripped.lower().startswith("failed "):
+            continue
+        if stripped.lower().startswith(("name", "------", "----")):
+            continue
+        # Row form: Name  New Buckets Path  Uid  Gid  …
+        first = stripped.split()[0]
+        if first == name:
+            return True
+    return False
 
 
 def bucket_exists(list_output: str, bucket_name: str) -> bool:
+    """True when ``mms3 bucket list`` shows a table row for ``bucket_name``."""
+    name = (bucket_name or "").strip()
+    if not name:
+        return False
     for line in (list_output or "").splitlines():
-        if line.strip().startswith(bucket_name) or bucket_name in line.split():
+        stripped = line.strip()
+        if not stripped or stripped.lower().startswith("failed "):
+            continue
+        if stripped.lower().startswith(("name", "------", "----")):
+            continue
+        first = stripped.split()[0]
+        if first == name:
             return True
     return False
 
@@ -144,12 +169,16 @@ def ensure_fresh_ephemeral_s3_path(runner: CommandRunner, host: str, path: str) 
     """
     Make ``path`` absent so ``mms3 account|bucket create`` owns mkdir + chown.
 
-    Pre-creating the directory causes mms3 to log
+    Pre-creating the leaf causes mms3 to log
     ``Note: The directory '…' already exists. Skipping update of ownership…``
-    and skip its permission pass. Ephemeral suites should call this instead of
-    ``mkdir``/``ensure_s3_fs_paths`` before create.
+    and skip its permission pass. Parent dirs under the GPFS mount (e.g.
+    ``…/s3-acc``, ``…/s3-scale/<run>``) must still exist — mms3 does not create
+    deep parents and fails with ``Failed to create account directory``.
     """
     remove_ephemeral_s3_tree(runner, host, path)
+    parent = path.rstrip("/").rsplit("/", 1)[0]
+    if parent.startswith("/"):
+        runner.run(host, ["mkdir", "-p", "--", parent])
 
 
 def ensure_account_absent(s3: MmS3, account_name: str) -> None:
@@ -167,6 +196,46 @@ def ensure_account_absent(s3: MmS3, account_name: str) -> None:
         s3.account_delete(account_name)
     except RuntimeError as exc:
         logger.warning("Could not delete leftover account %s: %s", account_name, exc)
+
+
+def recreate_deploy_s3_bucket(
+    runner: CommandRunner,
+    host: str,
+    *,
+    account_name: str,
+    bucket_name: str,
+    buckets_path: str,
+    bucket_fs_path: str,
+    uid: int,
+    gid: int,
+) -> None:
+    """
+    Delete and recreate the shared lab bucket (clears a sticky Deny ``s3:*`` policy).
+
+    Use when S3 API DeleteBucketPolicy is itself AccessDenied. Safe only for the
+    deploy-time test bucket (``zypper-test``), not customer data.
+    """
+    mms3_bin = resolve_mm_binary(runner, host, "mms3")
+    s3 = MmS3(runner, host, binary=mms3_bin)
+    logger.warning(
+        "Recreating CES S3 bucket %s to clear a stuck policy / AccessDenied lock",
+        bucket_name,
+    )
+    try:
+        s3.bucket_delete(bucket_name, force=True)
+    except RuntimeError as exc:
+        logger.info("bucket delete before recreate: %s", exc)
+    # Wipe FS tree so NooBaa NSFS config (incl. policy) under the path is gone.
+    if bucket_fs_path.startswith("/") and bucket_fs_path.rstrip("/") != buckets_path.rstrip("/"):
+        runner.run(host, ["rm", "-rf", "--", bucket_fs_path])
+    ensure_s3_fs_paths(runner, host, buckets_path, bucket_fs_path, uid=uid, gid=gid)
+    s3.bucket_create(
+        bucket_name,
+        account_name=account_name,
+        filesystem_path=bucket_fs_path,
+    )
+    ensure_s3_fs_paths(runner, host, buckets_path, bucket_fs_path, uid=uid, gid=gid)
+    logger.info("CES S3 bucket %s recreated at %s", bucket_name, bucket_fs_path)
 
 
 def ensure_s3_fs_paths(

@@ -5,11 +5,22 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from helpers.ssh import CommandRunner
+from helpers.ssh import CommandRunner, format_argv_short
 from library.scale.exceptions import UnsupportedScaleCommand
 
 _ACCESS_SECRET = re.compile(
     r"(?P<access>[A-Za-z0-9]{16,})\s+(?P<secret>[A-Za-z0-9/+]{20,})",
+)
+
+# mms3 often returns SSH exit 0 while printing a failure on stdout/stderr.
+_MMS3_MUTATING = frozenset({"create", "update", "delete", "change", "restore"})
+_MMS3_SOFT_FAIL = re.compile(
+    r"(?i)(?:^|\n)\s*(?:Failed to (?:create|update|delete|list|change)|"
+    r"Invalid Arguments\.|"
+    r"(?:uid|gid) cannot be negative|"
+    r"does not belong to a valid GPFS|"
+    r"Account already exists|"
+    r"Bucket already exists)",
 )
 
 
@@ -46,10 +57,41 @@ def parse_mms3_access_secret(output: str, *, account_name: str = "") -> S3Accoun
     )
 
 
-def _invoke(runner: CommandRunner, host: str, argv: list[str], binary: str) -> str:
+def raise_if_mms3_failed(output: str, argv: list[str]) -> None:
+    """Raise when mms3 printed a failure despite a zero SSH exit.
+
+    ``mms3 account|bucket list`` of a missing name often prints
+    ``Failed to list … Account does not exist`` with exit 0 — callers
+    interpret that; only mutating verbs raise here.
+    """
+    if len(argv) < 3:
+        return
+    # argv: [binary, resource, verb, ...]
+    verb = argv[2]
+    if verb not in _MMS3_MUTATING:
+        return
+    text = (output or "").strip()
+    if not text:
+        return
+    if _MMS3_SOFT_FAIL.search(text):
+        raise RuntimeError(text)
+
+
+def _invoke(
+    runner: CommandRunner,
+    host: str,
+    argv: list[str],
+    binary: str,
+    *,
+    action: str = "",
+) -> str:
     if not argv or argv[0] != binary:
         raise UnsupportedScaleCommand(" ".join(argv))
-    return runner.run(host, argv)
+    # Pass semantic context into SSH logging (verb + target), not SSH START/END chrome.
+    headline = action.strip() or format_argv_short(argv)
+    out = runner.run(host, argv, action=headline)
+    raise_if_mms3_failed(out, argv)
+    return out
 
 
 class MmS3:

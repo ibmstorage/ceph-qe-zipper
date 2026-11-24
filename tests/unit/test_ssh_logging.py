@@ -9,6 +9,7 @@ from helpers.ssh import (
     argv_reads_private_key,
     format_argv_for_log,
     format_argv_short,
+    format_ssh_result_block,
     get_ssh_log_mode,
     is_housekeeping_argv,
     is_probe_argv,
@@ -80,6 +81,27 @@ def test_housekeeping_argv_detection() -> None:
     assert not is_housekeeping_argv(
         ["/usr/lpp/mmfs/bin/mms3", "account", "list", "--account-name", "zypper"]
     )
+
+
+def test_format_ssh_result_block_labels() -> None:
+    block = format_ssh_result_block(
+        "10.1.2.3",
+        "/usr/lpp/mmfs/bin/mms3 account list",
+        "acct-1\n",
+        "",
+        exit_status=0,
+        elapsed=5.21,
+        action="mms3 account list",
+    )
+    assert "----- SSH START" not in block
+    assert "----- SSH END" not in block
+    assert block.startswith("mms3 account list on 10.1.2.3")
+    assert "  command: /usr/lpp/mmfs/bin/mms3 account list" in block
+    assert "  stdout:" in block
+    assert "    acct-1" in block
+    assert "  stderr:" in block
+    assert "    (empty)" in block
+    assert "  exit: 0 (5.2s)" in block
 
 
 def test_format_argv_short_truncates() -> None:

@@ -26,7 +26,7 @@ from library.s3.client import (
 )
 from library.scale.mms3 import MmS3, parse_mms3_access_secret
 from library.scale.paths import resolve_mm_binary
-from workflows.scale.ces_s3_setup import ensure_s3_fs_paths
+from workflows.scale.ces_s3_setup import ensure_s3_fs_paths, recreate_deploy_s3_bucket
 
 logger = logging.getLogger(__name__)
 
@@ -197,9 +197,102 @@ def s3_credentials(
     return fetch_s3_account_keys(ssh_runner, admin_private_ip, s3_account_name)
 
 
+def _probe_bucket_put(client: Any, bucket: str) -> None:
+    """Raise ClientError if PutObject is denied on the shared lab bucket."""
+    key = f"zypper/.write-probe-{uuid.uuid4().hex}"
+    put_object_bytes(client, bucket, key, b"zypper-write-probe")
+    delete_object(client, bucket, key)
+
+
+@pytest.fixture(scope="session")
+def ensure_s3_bucket_api_writable(
+    require_s3: None,
+    ensure_s3_bucket_writable: None,
+    s3_credentials: tuple[str, str],
+    s3_manifest: dict[str, Any],
+    s3_bucket_name: str,
+    s3_account_name: str,
+    s3_bucket_fs_path: str,
+    ces_addresses: tuple[str, ...],
+    s3_port: int,
+    s3_scheme: str,
+    admin_private_ip: str,
+    ssh_runner: CommandRunner,
+) -> None:
+    """
+    Confirm PutObject works; clear a sticky Deny ``s3:*`` by recreating the bucket.
+
+    ListBuckets can succeed while Head/Put/DeleteBucketPolicy are AccessDenied after
+    an old policy test locked the shared ``zypper-test`` bucket.
+    """
+    pytest.importorskip("botocore")
+    from botocore.exceptions import ClientError
+
+    access_key, secret_key = s3_credentials
+    client, _endpoint = build_s3_client_with_ces_fallback(
+        ces_addresses=ces_addresses,
+        port=s3_port,
+        access_key=access_key,
+        secret_key=secret_key,
+        scheme=s3_scheme,
+    )
+    try:
+        _probe_bucket_put(client, s3_bucket_name)
+        return
+    except ClientError as exc:
+        code = (exc.response or {}).get("Error", {}).get("Code", "")
+        logger.warning(
+            "CES S3 PutObject probe failed on %s (%s); attempting policy clear / recreate",
+            s3_bucket_name,
+            code or exc,
+        )
+    try:
+        from library.s3.client import delete_bucket_policy
+
+        delete_bucket_policy(client, s3_bucket_name)
+        _probe_bucket_put(client, s3_bucket_name)
+        logger.info("CES S3 bucket %s writable after DeleteBucketPolicy", s3_bucket_name)
+        return
+    except ClientError:
+        pass
+
+    uid = int(s3_manifest.get("uid") or S3_ACCOUNT_UID)
+    gid = int(s3_manifest.get("gid") or S3_ACCOUNT_GID)
+    buckets_path = str(s3_manifest.get("buckets_path") or "").strip()
+    if not buckets_path.startswith("/"):
+        buckets_path = s3_bucket_fs_path.rsplit("/", 1)[0]
+    recreate_deploy_s3_bucket(
+        ssh_runner,
+        admin_private_ip,
+        account_name=s3_account_name,
+        bucket_name=s3_bucket_name,
+        buckets_path=buckets_path,
+        bucket_fs_path=s3_bucket_fs_path,
+        uid=uid,
+        gid=gid,
+    )
+    # New client after recreate (endpoint cache / policy cache).
+    client, _endpoint = build_s3_client_with_ces_fallback(
+        ces_addresses=ces_addresses,
+        port=s3_port,
+        access_key=access_key,
+        secret_key=secret_key,
+        scheme=s3_scheme,
+    )
+    try:
+        _probe_bucket_put(client, s3_bucket_name)
+    except ClientError as exc:
+        raise RuntimeError(
+            f"CES S3 bucket {s3_bucket_name} still not writable after recreate: {exc}. "
+            "Redeploy ces_s3_setup or ask Scale admin to clear the bucket policy."
+        ) from exc
+    logger.info("CES S3 bucket %s writable after recreate", s3_bucket_name)
+
+
 @pytest.fixture(scope="session")
 def s3_client(
     require_s3: None,
+    ensure_s3_bucket_api_writable: None,
     ces_addresses: tuple[str, ...],
     s3_port: int,
     s3_scheme: str,

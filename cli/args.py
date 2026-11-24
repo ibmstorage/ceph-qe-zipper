@@ -147,9 +147,8 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
         choices=["summary", "full"],
         default="summary",
         help=(
-            "SSH console style: summary (default) one-line INFO per call; "
-            "full ruled INFO blocks. Full detail always goes to --log-file / DEBUG. "
-            "Override with ZYPPER_SSH_LOG=summary|full."
+            "SSH console style: summary (default) action-on-host with command/stdout/stderr/exit; "
+            "full streams stdout/stderr live. Override with ZYPPER_SSH_LOG=summary|full."
         ),
     )
     parser.add_argument(

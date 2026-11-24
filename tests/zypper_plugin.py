@@ -64,14 +64,22 @@ def pytest_configure(config: pytest.Config) -> None:
     set_runtime_context(runtime)
 
 
-def pytest_runtest_logstart(nodeid: str, location: Any) -> None:
-    del location
-    _TEST_LOG.info("==== START %s ====", nodeid)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    _TEST_LOG.info("========== TEST START %s ==========", item.nodeid)
 
 
-def pytest_runtest_logfinish(nodeid: str, location: Any) -> None:
-    del location
-    _TEST_LOG.info("==== END %s ====", nodeid)
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when != "call":
+        return
+    # Leading newline avoids pytest -s mashing FAILED into this line.
+    _TEST_LOG.info(
+        "\n========== TEST END %s [%s] ==========",
+        item.nodeid,
+        str(report.outcome).upper(),
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

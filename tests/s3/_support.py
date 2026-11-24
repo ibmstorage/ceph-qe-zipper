@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
+
+_STEP_LOG = logging.getLogger("ceph-zypper.tests.s3")
+
+
+def step(message: str, *args: Any) -> None:
+    """Log a TC phase line so Jenkins shows what the test is doing (not just SSH)."""
+    _STEP_LOG.info(message, *args)
+
 
 # Scale/NooBaa may reject APIs that AWS documents but this release does not expose.
 # AccessDenied on optional bucket features (versioning/policy) usually means "not offered"

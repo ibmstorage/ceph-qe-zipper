@@ -20,6 +20,7 @@ from framework.fixtures.s3_io import (
 from library.s3.client import get_object_bytes, sha256_bytes
 from library.scale.mms3 import MmS3, parse_mms3_access_secret
 from library.scale.paths import resolve_mm_binary
+from tests.s3._support import step
 from workflows.scale.ces_s3_setup import (
     ensure_account_absent,
     ensure_fresh_ephemeral_s3_path,
@@ -61,6 +62,7 @@ def _prepare_account_path(
     path: str,
 ) -> None:
     """Idempotent prep: drop leftover account + FS tree so mms3 owns create."""
+    step("Prepare: ensure account %s absent and path %s is fresh", name, path)
     ensure_account_absent(mms3, name)
     ensure_fresh_ephemeral_s3_path(ssh_runner, admin_private_ip, path)
 
@@ -72,6 +74,7 @@ def _cleanup_account_path(
     name: str,
     path: str,
 ) -> None:
+    step("Cleanup: delete account %s and remove tree %s", name, path)
     try:
         mms3.account_delete(name)
     except RuntimeError:
@@ -103,14 +106,17 @@ def test_account_create_list_delete_and_io(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     try:
+        step("Create account %s uid=%s gid=%s path=%s", name, uid, gid, path)
         created = mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
         keys = parse_mms3_access_secret(created, account_name=name)
+        step("Verify account %s appears in mms3 account list", name)
         listed = mms3.account_list(name)
         assert name in listed
         assert str(uid) in listed
         assert path in listed or path.rstrip("/") in listed
         by_name = mms3.account_list(name)
         assert name in by_name
+        step("Authenticate with new account keys and ListBuckets")
         client, _ = build_s3_client_with_ces_fallback(
             ces_addresses=ces_addresses,
             port=s3_port,
@@ -123,6 +129,7 @@ def test_account_create_list_delete_and_io(
         assert isinstance(names, list)
         bucket = f"acc-bkt-{run_id}"
         bpath = f"{path}/{bucket}"
+        step("Create bucket %s under account and put/get object (SHA-256)", bucket)
         ensure_fresh_ephemeral_s3_path(ssh_runner, admin_private_ip, bpath)
         mms3.bucket_create(bucket, account_name=name, filesystem_path=bpath)
         body = b"account-admin-" + run_id.encode()
@@ -139,6 +146,7 @@ def test_account_create_list_delete_and_io(
                 pass
     finally:
         _cleanup_account_path(mms3, ssh_runner, admin_private_ip, name, path)
+        step("Confirm account %s is gone from account list", name)
         assert name not in mms3.account_list()
 
 
@@ -160,7 +168,9 @@ def test_account_create_duplicate_rejected(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-dup"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     try:
+        step("Create account %s once", name)
         mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
+        step("Expect duplicate create of %s to fail", name)
         with pytest.raises(RuntimeError):
             mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
     finally:
@@ -194,8 +204,10 @@ def test_account_create_missing_required_flags_rejected(
     call = dict(kwargs)
     if "new_buckets_path" in call and call["new_buckets_path"] == "/tmp":
         call["new_buckets_path"] = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-miss"
+    step("Expect create %s with incomplete flags %s to fail", name, sorted(call))
     with pytest.raises((RuntimeError, TypeError)):
         mms3.account_create(name, **call)
+    step("Confirm incomplete create did not leave account %s", name)
     assert name not in mms3.account_list()
 
 
@@ -223,6 +235,7 @@ def test_account_create_negative_uid_gid_rejected(
     run_id = _run_id()
     name = f"zyp-neg-{run_id}"
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-neg"
+    step("Expect create %s with uid=%s gid=%s to fail", name, uid, gid)
     with pytest.raises(RuntimeError):
         mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
 
@@ -237,12 +250,14 @@ def test_account_create_invalid_bucket_path_rejected(mms3: MmS3) -> None:
     """
     run_id = _run_id()
     name = f"zyp-path-{run_id}"
+    bad_path = "/tmp/zypper-not-gpfs-" + run_id
+    step("Expect create %s with non-GPFS path %s to fail", name, bad_path)
     with pytest.raises(RuntimeError):
         mms3.account_create(
             name,
             uid=9510,
             gid=9510,
-            new_buckets_path="/tmp/zypper-not-gpfs-" + run_id,
+            new_buckets_path=bad_path,
         )
 
 
@@ -264,10 +279,13 @@ def test_account_create_delete_recreate(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-rc"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     try:
+        step("Create account %s", name)
         mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
+        step("Delete account %s and confirm absent", name)
         mms3.account_delete(name)
         assert name not in mms3.account_list()
         # Drop leftover FS tree so second create is clean (mms3 owns mkdir/chown).
+        step("Refresh path %s and recreate account %s", path, name)
         ensure_fresh_ephemeral_s3_path(ssh_runner, admin_private_ip, path)
         again = mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
         keys = parse_mms3_access_secret(again, account_name=name)
@@ -286,9 +304,11 @@ def test_account_list_nonexistent_rejected_or_empty(mms3: MmS3) -> None:
     Acceptance: No false-positive account.
     """
     missing = f"zyp-missing-{_run_id()}"
+    step("List nonexistent account %s (expect empty or error)", missing)
     try:
         out = mms3.account_list(missing)
     except RuntimeError:
+        step("List raised RuntimeError for missing account (acceptable)")
         return
     assert missing not in out.split()
 
@@ -311,6 +331,7 @@ def test_account_list_by_uid_gid(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-ug"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     try:
+        step("Create account %s and list by uid:gid %s:%s", name, uid, gid)
         mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
         listed = mms3.account_list(uid=uid, gid=gid)
         assert name in listed
@@ -339,15 +360,18 @@ def test_account_update_access_and_secret_keys(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-upd"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     try:
+        step("Create account %s and capture original keys", name)
         created = mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path)
         old = parse_mms3_access_secret(created, account_name=name)
         # Generate keys matching common mms3 expectations (length/charset).
         new_access = f"ZY{uuid.uuid4().hex[:18].upper()}"
         new_secret = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        step("Rotate access/secret keys for account %s", name)
         mms3.account_update(name, access_key=new_access, secret_key=new_secret)
         listed = mms3.account_list(name)
         fresh = parse_mms3_access_secret(listed, account_name=name)
         assert fresh.access_key == new_access
+        step("Confirm old keys fail and new keys ListBuckets")
         with pytest.raises(RuntimeError):
             build_s3_client_with_ces_fallback(
                 ces_addresses=ces_addresses,
@@ -388,7 +412,9 @@ def test_account_update_new_buckets_path(
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path1)
     ensure_fresh_ephemeral_s3_path(ssh_runner, admin_private_ip, path2)
     try:
+        step("Create account %s on path %s", name, path1)
         mms3.account_create(name, uid=uid, gid=gid, new_buckets_path=path1)
+        step("Update newBucketsPath to %s", path2)
         try:
             mms3.account_update(name, new_buckets_path=path2, force=True)
         except RuntimeError:
@@ -427,6 +453,7 @@ def test_account_create_with_explicit_access_secret(
     access = f"AK{uuid.uuid4().hex[:18].upper()}"
     secret = uuid.uuid4().hex + "Ab12"
     try:
+        step("Create account %s with caller-supplied access key", name)
         mms3.account_create(
             name,
             uid=uid,
@@ -437,6 +464,7 @@ def test_account_create_with_explicit_access_secret(
         )
         listed = parse_mms3_access_secret(mms3.account_list(name), account_name=name)
         assert listed.access_key == access
+        step("Authenticate with supplied keys and ListBuckets")
         client, _ = build_s3_client_with_ces_fallback(
             ces_addresses=ces_addresses,
             port=s3_port,
@@ -467,6 +495,7 @@ def test_account_create_invalid_access_key_rejected(
     path = f"{filesystem_mount.rstrip('/')}/s3-acc/{run_id}-badak"
     _prepare_account_path(mms3, ssh_runner, admin_private_ip, name, path)
     try:
+        step("Expect create %s with short access/secret keys to fail", name)
         with pytest.raises(RuntimeError):
             mms3.account_create(
                 name,

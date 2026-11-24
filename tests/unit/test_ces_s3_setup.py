@@ -43,6 +43,16 @@ def test_account_and_bucket_exists_helpers() -> None:
     assert account_exists("Name\nzypper-s3\n", "zypper-s3")
     assert not account_exists("Name\nother\n", "zypper-s3")
     assert bucket_exists("Name\nzypper-test\n", "zypper-test")
+    # Soft-fail list text must not look like a present account.
+    missing = "Failed to list account zyp-acc-deadbeef. Error: Account does not exist\n"
+    assert not account_exists(missing, "zyp-acc-deadbeef")
+    table = (
+        " Name\t\tNew Buckets Path\tUid\tGid\n"
+        "------\t\t-----------------\t---\t---\n"
+        "zypper-s3\t/ibm/fs/s3\t9101\t9101\n"
+    )
+    assert account_exists(table, "zypper-s3")
+    assert not account_exists(table, "zyp-acc-deadbeef")
 
 
 def test_ephemeral_s3_path_markers() -> None:
@@ -66,6 +76,11 @@ def test_ensure_fresh_ephemeral_removes_tree() -> None:
     path = "/ibm/fs/s3-scale/run99/zyp-sc-0"
     ensure_fresh_ephemeral_s3_path(runner, "10.0.0.1", path)
     assert any(call[1][:2] == ["rm", "-rf"] and path in call[1] for call in runner.calls)
+    # Parent must exist so mms3 can create the leaf account directory.
+    assert any(
+        call[1][:2] == ["mkdir", "-p"] and call[1][-1] == "/ibm/fs/s3-scale/run99"
+        for call in runner.calls
+    )
 
 
 def test_setup_ces_s3_idempotent_when_listed() -> None:

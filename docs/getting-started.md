@@ -66,7 +66,7 @@ Progress and logs:
 - VSI create runs in parallel; each node logs status changes, SSH wait, and ready.
 - `-v` / `--verbose` enables DEBUG on the console.
 - `--log-file /path/to/deploy.log` always writes DEBUG (full SSH transcripts) even when the console stays INFO.
-- `--ssh-log summary` (default): one INFO line per remote call on the console. `--ssh-log full`: ruled command/output/exit blocks. Override with `ZYPPER_SSH_LOG=summary|full`.
+- `--ssh-log summary` (default): one INFO record per remote call headed by what is running (e.g. `mms3 account create … on <host>`), then command/stdout/stderr/exit. `--ssh-log full`: stream stdout/stderr live. Override with `ZYPPER_SSH_LOG=summary|full`.
 
 ```bash
 ceph-zypper deploy \

@@ -20,6 +20,8 @@ BASE_PREREQS: tuple[str, ...] = (
     "python3.12",
     # Required by spectrumscale install --precheck on RHEL 9 (admin / protocol nodes).
     "nftables",
+    # Required by spectrumscale deploy --precheck when CES S3 (NooBaa) is enabled.
+    "bzip2",
 )
 
 

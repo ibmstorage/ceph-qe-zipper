@@ -11,6 +11,7 @@ from framework.context.loader import ROOT, load_env_context, validate_shipped_co
 from framework.context.nsd import build_nsds
 
 HA = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces.yaml"
+CES_S3 = ROOT / "deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml"
 SMALL = ROOT / "deployments/infra/scale/scale-ibm-vpc.yaml"
 
 
@@ -51,6 +52,18 @@ def test_ha_context_shape() -> None:
     nsds = build_nsds(spec)
     assert len(nsds) == 9
     assert all(not item.secondary for item in nsds)
+
+
+def test_ces_s3_dedicated_protocol_nodes() -> None:
+    env = load_env_context(CES_S3, env_name="unit")
+    spec = env.clusters["scale-1"]
+    assert spec.ces.protocols == ("s3",)
+    assert spec.ces.address_count == 2
+    protocol = [node.id for node in spec.protocol_nodes()]
+    assert protocol == ["p1", "p2"]
+    for node in spec.protocol_nodes():
+        assert "nsd" not in {role.value for role in node.roles}
+    assert env.clients["client-1"].protocols == ("s3",)
 
 
 def test_small_context_has_one_protocol_node() -> None:

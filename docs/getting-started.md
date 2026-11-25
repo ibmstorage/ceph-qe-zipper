@@ -12,7 +12,7 @@ source .venv/bin/activate
 make install
 ```
 
-That installs the package in editable mode with runtime dependencies only (PyYAML, pytest, paramiko, IBM VPC SDKs) and puts `ceph-zypper` on `PATH`.
+That installs the package in editable mode with runtime dependencies only (PyYAML, pytest, paramiko, boto3/botocore, IBM VPC SDKs) and puts `ceph-zypper` on `PATH`. Re-run `make install` after pulling CES S3 changes so boto3 is present for `run-tests`.
 
 Then:
 
@@ -65,7 +65,9 @@ Progress and logs:
 - Deploy prints a plan and preflight summary before creating VSIs.
 - VSI create runs in parallel; each node logs status changes, SSH wait, and ready.
 - `-v` / `--verbose` enables DEBUG on the console.
-- `--log-file /path/to/deploy.log` also writes the same stream to a file.
+- `--log-file /path/to/deploy.log` always writes DEBUG (full SSH transcripts) even when the console stays INFO.
+- `--ssh-log summary` (default): one INFO record per remote call as `Running command: <cmd> on <host> (user)` plus compact response/exit (empty streams omitted). `--ssh-log full`: same announce line, then stream stdout/stderr live. Override with `ZYPPER_SSH_LOG=summary|full`.
+- `ceph-zypper run-tests` does **not** force `-s`. Without `-s`, pytest capture hides console INFO (``--log-file`` still gets DEBUG). For live `TEST START` / `step()` / SSH / S3 lines: `… -- -s`. Do not use `--log-cli-level` (duplicates every line). Console logging follows the current `sys.stderr` so capture actually works; `TEST START`/`END` emit a raw newline before the formatted line so `-v` nodeids do not mash onto the banner when `-s` is on.
 
 ```bash
 ceph-zypper deploy \
@@ -74,7 +76,6 @@ ceph-zypper deploy \
   --installer-source local \
   --installer-export /path/to/scale-installers \
   --installer-filename Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install \
-  -v \
   --log-file work/context/my-run/deploy.log
 ```
 

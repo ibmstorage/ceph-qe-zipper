@@ -16,6 +16,7 @@ from workflows.scale.ces_enable_recover import (
     is_ces_env_lock_failure,
     recover_ces_protocols_after_lock,
 )
+from workflows.scale.ces_s3_setup import setup_ces_s3
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ def execute_toolkit(spec: ClusterSpec, runner: CommandRunner) -> None:
     # Keep CES IPs on the same protocol nodes as VPC secondaries (lab static bind).
     if spec.ces.addresses:
         pin_ces_addresses_to_vpc_layout(spec, runner, admin.private_ip)
+    if "s3" in spec.ces.protocols:
+        setup_ces_s3(spec, runner, admin.private_ip)
     # Toolkit create defaults to replica 1; apply FilesystemSpec after the FS exists.
     _apply_filesystem_replicas(spec, runner, admin.private_ip)
     scale.nsd_list()

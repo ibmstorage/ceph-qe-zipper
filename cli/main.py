@@ -15,7 +15,7 @@ from helpers.logging_setup import configure_logging
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    configure_logging(verbose=args.verbose, log_file=args.log_file)
+    configure_logging(verbose=args.verbose, log_file=args.log_file, ssh_log=args.ssh_log)
     if args.command == "deploy":
         return _deploy(args)
     if args.command == "teardown":
@@ -103,12 +103,14 @@ def _teardown(args: Args) -> int:
     return 0
 
 
-def _run_tests(args: Args) -> int:
-    import pytest
+def build_run_tests_pytest_argv(args: Args, *, work_dir: str) -> list[str]:
+    """Build pytest argv for ``ceph-zypper run-tests``.
 
-    from framework.context.loader import ROOT
-
-    work = args.work_dir or str(ROOT / "work")
+    Do not force ``-s`` or ``--log-cli-level``: without ``-s``, pytest capture
+    hides console INFO (file ``--log-file`` still gets DEBUG). Pass ``-- -s``
+    when you want live TEST START / step / SSH / S3 lines. Avoid log_cli — it
+    duplicates every INFO line.
+    """
     argv = [
         args.suite,
         "--zypper-env-name",
@@ -116,14 +118,25 @@ def _run_tests(args: Args) -> int:
         "--zypper-context",
         args.context,
         "--zypper-work-dir",
-        work,
+        work_dir,
     ]
     if args.credentials:
         argv.extend(["--zypper-credentials", args.credentials])
     if args.configuration:
         argv.extend(["--zypper-configuration", args.configuration])
+    if args.ssh_log:
+        argv.extend(["--ssh-log", args.ssh_log])
     argv.extend(args.pytest_args)
-    return int(pytest.main(argv))
+    return argv
+
+
+def _run_tests(args: Args) -> int:
+    import pytest
+
+    from framework.context.loader import ROOT
+
+    work = args.work_dir or str(ROOT / "work")
+    return int(pytest.main(build_run_tests_pytest_argv(args, work_dir=work)))
 
 
 if __name__ == "__main__":

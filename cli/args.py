@@ -28,6 +28,7 @@ class Args:
     fresh: bool = False
     verbose: bool = False
     log_file: str = ""
+    ssh_log: str = "summary"
     pytest_args: list[str] = field(default_factory=list)
 
 
@@ -121,6 +122,7 @@ def parse_args(argv: list[str] | None = None) -> Args:
         fresh=bool(getattr(known, "fresh", False)),
         verbose=bool(getattr(known, "verbose", False)),
         log_file=str(getattr(known, "log_file", "") or ""),
+        ssh_log=str(getattr(known, "ssh_log", "summary") or "summary"),
         pytest_args=extra,
     )
 
@@ -133,12 +135,22 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
         "-v",
         "--verbose",
         action="store_true",
-        help="DEBUG logging on the console (and log file when --log-file is set)",
+        help="DEBUG logging on the console (log file is always DEBUG when set)",
     )
     parser.add_argument(
         "--log-file",
         default="",
-        help="Also write logs to this file path",
+        help="Also write logs to this file path (always DEBUG, including full SSH transcripts)",
+    )
+    parser.add_argument(
+        "--ssh-log",
+        choices=["summary", "full"],
+        default="summary",
+        help=(
+            "SSH console style: summary (default) "
+            "'Running command: <cmd> on <host> (user)' plus compact response/exit; "
+            "full streams stdout/stderr live. Override with ZYPPER_SSH_LOG=summary|full."
+        ),
     )
     parser.add_argument(
         "--scale-profile",

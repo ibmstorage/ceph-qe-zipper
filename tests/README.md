@@ -23,13 +23,24 @@ Fixtures (`framework/fixtures/env.py`, `protocol_io.py`) load `work/context/<env
 | `ssh_runner` | `ParamikoRunner` |
 | `ensure_nfs_export` | Idempotent file auth (`mmuserauth` userdefined) + `mmnfs export add` when `nfs` is configured |
 | `nfs_mount` | Mount a CES IP on the protocol client (try each pool address); umount on teardown |
+| `s3_client` / `s3_bucket_name` | CES S3 boto3 client (CES IP fallback) + deploy-time bucket |
 | `protocol` | Parametrized `nfs`/`smb`; skips if not in the manifest |
 
 Markers `nfs` / `smb` / `s3` are auto-skipped when that protocol is absent from `run.yaml`. Marker `gpfs` skips when `scale_clients` is empty. NFS sanity writes over the CES export; GPFS sanity writes on the POSIX mount; SMB is skipped until share/auth exist.
+
+CES S3 live suites: `tests/s3/sanity`, `integrity`, `multipart`, `auth`, `accounts` (incl. admin), `policy`, `security` (HTTP+HTTPS), `concurrency`, `versioning`, `lifecycle`, `performance`, `multiprotocol`, `e2e`. Requires `boto3`. Suite README + docstring convention: [tests/s3/README.md](s3/README.md). **Manual TC manuals** (full commands + validation): [docs/s3-test-cases/](../docs/s3-test-cases/README.md). Plan-ID tracker: [docs/s3-test-coverage.md](../docs/s3-test-coverage.md). ces_s3 inventory: [docs/s3-ces-s3-inventory.md](../docs/s3-ces-s3-inventory.md).
+
+Idempotency: object keys come from the per-test `s3_object_key` UUID fixture; tests delete objects in `finally`. Account/bucket under test are deploy-time names from `run.yaml` (`s3_account_name` / `s3_bucket_name`), not literals in the suites. Ephemeral accounts use a UUID run id under `/s3-acc/`, `/s3-scale/`, or `/s3-iso-`; suites call `ensure_fresh_ephemeral_s3_path` (so `mms3` owns mkdir/chown — no "directory already exists" note), delete account/bucket in `finally`, then `rm -rf` the run tree. Session fixture `ensure_s3_bucket_writable` chowns the **deploy** bucket FS path to the account uid/gid before credentials are fetched (avoids PutObject AccessDenied on older root-owned dirs).
 
 ```bash
 ceph-zypper run-tests \
   --context deployments/infra/scale/scale-ibm-vpc-ces.yaml \
   --env-name test-scale-003 \
   -m "sanity and nfs"
+
+# After deploy of scale-ibm-vpc-ces-s3.yaml:
+ceph-zypper run-tests \
+  --context deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml \
+  --env-name scale-s3-01 \
+  -m "s3 and (sanity or e2e)"
 ```

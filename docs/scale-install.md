@@ -27,8 +27,9 @@ Deploy order (maps to Install_IBM_Scale.md):
 11. `spectrumscale deploy --precheck` then `spectrumscale deploy` (creates the filesystem; toolkit default replicas are usually 1)
 12. If deploy fails during `mmces service enable` because of `mmfsEnvLock` / “Failed to obtain the local environment update lock”: verify `mmlscluster`, wait for the lock (`mmcommon showlocks`), then retry `mmces service enable <PROTO>` for each missing protocol from `mmces service list -a` — **3 attempts**, **30s** apart (lock poll up to ~60s before each attempt). Other deploy failures are not retried.
 13. Pin CES pool IPs to `protocol_nodes[i]` (`mmces address move --ces-ip … --ces-node …`) to match VPC secondary binds, then `mmces address policy node-affinity` (see `workflows/scale/ces_address_pin.py`)
-14. When context `data_replicas` / `metadata_replicas` are greater than 1: `mmchfs <fs> -r <data> -m <metadata>` then `mmrestripefs <fs> -R`, verified with `mmlsfs <fs> -r -R -m -M`
-15. `nsd list`, `filesystem list`, `config gpfs --list`, then resolve + run `mmlscluster`
+14. When `s3` is in `ces.protocols`: `mms3 account create` + `mms3 bucket create` for the lab account/bucket (`workflows/scale/ces_s3_setup.py`; CES S3 / NooBaa)
+15. When context `data_replicas` / `metadata_replicas` are greater than 1: `mmchfs <fs> -r <data> -m <metadata>` then `mmrestripefs <fs> -R`, verified with `mmlsfs <fs> -r -R -m -M`
+16. `nsd list`, `filesystem list`, `config gpfs --list`, then resolve + run `mmlscluster`
 
 Replica counts are checked in the context loader. A value of 2 requires NSD volumes in at least two failure groups. After deploy, those counts are applied with `mmchfs` / `mmrestripefs` (max replicas come from FS create, typically 2). NSD secondary servers are controlled by `filesystem.nsd_access` (`local` vs `shared`), not by replica count.
 
@@ -38,10 +39,18 @@ After the toolkit finishes, `workflows/scale/gpfs_client.py` joins any `access: 
 
 These steps are not part of the sequence: CES address discovery by ping, a file-backed NSD, `--skip-broken` package installs, replacing `gpfs.nfs-ganesha` from a custom URL, disabling SELinux or firewalld, and editing Ganesha configuration by line number.
 
-OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. `prepare_nodes` installs that list with `dnf` on every Scale node in parallel (same for RHSM register and admin peer SSH setup). VSI create was already parallel.
+OS prerequisites are listed by `library.os.prereqs.prereq_packages`. `kernel-devel` and `kernel-headers` are pinned to the running kernel. The list includes `nftables` (install precheck) and `bzip2` (CES S3 deploy precheck on protocol nodes). `prepare_nodes` installs that list with `dnf` on every Scale node in parallel (same for RHSM register and admin peer SSH setup). VSI create was already parallel.
 
 RHEL BYOL custom images often have no files under `/etc/yum.repos.d`. When `os.*.subscription.enabled` is true, `workflows/scale/subscription.py` runs `subscription-manager register` (activation key preferred, or username/password) and `subscription-manager repos --enable …` on each Scale node **before** `dnf`. Register, attach, and repo enable each retry a few times; then the workflow checks `subscription-manager identity` and `repos --list-enabled`. Put secrets in `credentials.yaml` under `rhel_subscription`. If `subscription.repos` is omitted, repo ids are loaded from `configs/os/rhel-<major>.yaml` (override with `release:` on the OS profile).
 
 `prepare_nodes` calls `workflows.scale.peer_ssh.ensure_mesh_ssh_for_cluster` for **full-mesh** root SSH (required by `spectrumscale install --precheck`): shared keypair on every Scale node, `/etc/hosts`, `known_hosts`, and BatchMode verify for every hostname pair. There is no separate CLI — mesh SSH is part of `ceph-zypper deploy`. The shared root key is created once on the admin/donor VSI (`test -f /root/.ssh/id_rsa || ssh-keygen`) and reused on continue-deploy; it is not stored on the controller. Fetching that private key uses `secret=True` so PEM material never appears in Jenkins logs. Re-running deploy without `--fresh` re-applies mesh. After adding a node in code/tests, call `ensure_mesh_ssh(nodes, runner, key_donor=admin)` with the full membership list.
 
-SSH logging groups each remote call as command → ruled output block → `exit=<n> (<seconds>s)`. Path probes (`test -x`, toolkit `ls`) stay at DEBUG; remote private-key blocks are redacted if they ever appear in a stream.
+SSH logging uses the standard logger (`helpers.ssh`). Default `--ssh-log summary` prints a compact announce plus response (empty streams omitted; labels only when both streams have content, or stderr-only):
+
+```
+Running command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 … on 10.243.36.93 (root)
+  Account zyp-acc-1 created successfully
+  exit: 0 (5.2s)
+```
+
+There is no SSH START/END chrome. `--ssh-log full` streams stdout/stderr live after the same announce line. Failures use the same shape at ERROR. Path probes and housekeeping stay at DEBUG. Private-key PEM and `mms3 account` key tokens are redacted in logs only. Pytest wraps each case with `TEST START` / `TEST END` (raw newline before the formatted line so `-v` + `-s` do not mash the nodeid). Console logging uses the current `sys.stderr` so without `-s` capture hides INFO (`--log-file` still records DEBUG). Pass `ceph-zypper run-tests … -- -s` for live console INFO. Avoid `--log-cli-level` (duplicates every line).

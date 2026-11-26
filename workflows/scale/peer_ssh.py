@@ -19,10 +19,17 @@ from pathlib import Path
 
 from framework.context.models import ClusterSpec, NodeSpec
 from helpers.parallel import run_parallel
+from helpers.retry import retry
 from helpers.ssh import CommandRunner
 from workflows.scale.hosts import ces_host_lines
 
 logger = logging.getLogger(__name__)
+
+# Parallel mesh verify can stampede sshd (MaxStartups → connection reset at kex).
+# Cap workers and retry flaky edges so Jenkins deploy/gpfs-client join stays reliable.
+_MESH_VERIFY_MAX_WORKERS = 8
+_MESH_VERIFY_ATTEMPTS = 5
+_MESH_VERIFY_DELAY_SECONDS = 5.0
 
 
 def ensure_mesh_ssh_for_cluster(spec: ClusterSpec, runner: CommandRunner) -> None:
@@ -111,6 +118,7 @@ def ensure_mesh_ssh(
         lambda item: _verify_one(item[0], item[1], item[2], runner),
         label=lambda item: f"{item[1]} -> {item[2]}",
         what="Mesh SSH verify",
+        max_workers=_MESH_VERIFY_MAX_WORKERS,
     )
     logger.info("Full-mesh SSH ready among %s node(s)", len(peers))
 
@@ -243,17 +251,20 @@ def _verify_one(
     runner: CommandRunner,
 ) -> None:
     logger.info("Verifying SSH %s -> %s", source_name, target)
-    runner.run(
-        source_ip,
-        [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=15",
-            "-o",
-            "StrictHostKeyChecking=accept-new",
-            f"root@{target}",
-            "true",
-        ],
+    argv = [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        f"root@{target}",
+        "true",
+    ]
+    retry(
+        lambda: runner.run(source_ip, argv),
+        attempts=_MESH_VERIFY_ATTEMPTS,
+        delay_seconds=_MESH_VERIFY_DELAY_SECONDS,
+        what=f"Mesh SSH {source_name} -> {target}",
     )

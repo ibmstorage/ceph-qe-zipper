@@ -6,7 +6,7 @@
 | `infra/ibm_cloud/teardown.py` | Delete instances, wait until gone, then retry volumes / reserved IPs |
 | `scale/bootstrap.py` | OS prereqs during deploy; calls subscription + admin peer SSH, then stages silent installer |
 | `scale/subscription.py` | RHSM register / repos enable (retries + validation) inside `prepare_nodes` |
-| `scale/peer_ssh.py` | Full-mesh root SSH (`ensure_mesh_ssh` / `ensure_mesh_ssh_for_cluster`) inside `prepare_nodes` |
+| `scale/peer_ssh.py` | Full-mesh root SSH (`ensure_mesh_ssh` / `ensure_mesh_ssh_for_cluster`) inside `prepare_nodes`; verify capped at 8 workers with 5×/5s retry for transient sshd resets |
 | `scale/hosts.py` | CES pool `/etc/hosts` lines (`ces-ip-N`); applied on Scale nodes during mesh and on clients in deploy |
 | `scale/toolkit.py` | Documented `spectrumscale` / `mm*` sequence; after deploy pins CES IPs then applies FS replicas via `mmchfs` / `mmrestripefs` |
 | `scale/ces_enable_recover.py` | On CES `mmfsEnvLock` during deploy: classify error, wait locks, retry `mmces service enable` (3× / 30s) |

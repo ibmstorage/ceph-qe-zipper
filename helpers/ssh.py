@@ -21,12 +21,16 @@ SshLogMode = Literal["summary", "full"]
 _SSH_LOG_MODE: SshLogMode = "summary"
 
 
+# How often non-quiet SSH waits log "Still running …" on the console.
+_SSH_PROGRESS_INTERVAL_SEC = 30.0
+
+
 def set_ssh_log_mode(mode: str) -> None:
     """
-    ``summary`` (default): one INFO record as
-    ``Running command: <cmd> on <host> (user)`` plus compact response/exit
-    (no SSH START/END chrome; empty streams omitted).
-    ``full``: same announce line, then stream stdout/stderr live, then exit.
+    ``summary`` (default): INFO announce before the wait, optional
+    ``Still running …`` every 30s, then compact response/exit (no SSH START/END
+    chrome; empty streams omitted).
+    ``full``: same announce + progress, then stream stdout/stderr live, then exit.
     """
     global _SSH_LOG_MODE
     normalized = (mode or "summary").strip().lower()
@@ -216,7 +220,9 @@ class ParamikoRunner:
         started = time.monotonic()
         try:
             _stdin, stdout, stderr = client.exec_command(command)  # nosec B601
-            if live:
+            # Announce before the wait so long CLIs (mms3 restart, spectrumscale
+            # deploy, …) do not look stuck on a quiet console / Jenkins log.
+            if not quiet:
                 console_log(
                     "Running command: %s on %s (%s)",
                     display,
@@ -231,6 +237,11 @@ class ParamikoRunner:
                 log_line=console_log if (live and not hide_output) else detail_log,
                 argv=argv,
                 live=live,
+                progress=not quiet,
+                progress_started=started,
+                progress_display=display,
+                progress_host=host,
+                progress_username=self._username,
             )
             exit_status = stdout.channel.recv_exit_status()
             elapsed = time.monotonic() - started
@@ -242,6 +253,7 @@ class ParamikoRunner:
                 exit_status,
                 elapsed,
             )
+            # Headline already printed at start for non-quiet; only bodies+exit here.
             block = format_ssh_result_block(
                 host,
                 display,
@@ -253,7 +265,7 @@ class ParamikoRunner:
                 argv=argv,
                 action=headline,
                 username=self._username,
-                include_headline=not live,
+                include_headline=quiet,
                 include_bodies=not live,
             )
             if exit_status != 0:
@@ -594,6 +606,36 @@ def redact_remote_text(text: str, *, argv: list[str] | None = None) -> str:
     return "".join(out)
 
 
+def join_threads_with_progress(
+    threads: list[threading.Thread],
+    *,
+    started: float,
+    display: str,
+    host: str,
+    username: str,
+    progress: bool,
+    interval_sec: float = _SSH_PROGRESS_INTERVAL_SEC,
+) -> None:
+    """Join worker threads; optionally INFO ``Still running …`` every ``interval_sec``."""
+    next_log = started + interval_sec
+    while any(thread.is_alive() for thread in threads):
+        for thread in threads:
+            thread.join(timeout=1.0)
+        if not progress:
+            continue
+        now = time.monotonic()
+        if now < next_log:
+            continue
+        logger.info(
+            "Still running: %s on %s (%s) (%.0fs elapsed)",
+            display,
+            host,
+            username,
+            now - started,
+        )
+        next_log = now + interval_sec
+
+
 def _stream_remote_output(
     host: str,
     stdout: Any,
@@ -603,15 +645,21 @@ def _stream_remote_output(
     log_line: Any = None,
     argv: list[str] | None = None,
     live: bool = False,
+    progress: bool = False,
+    progress_started: float | None = None,
+    progress_display: str = "",
+    progress_host: str = "",
+    progress_username: str = "root",
 ) -> tuple[str, str]:
     """
     Stream remote stdout/stderr line-by-line while the command runs.
 
     When ``live`` is true, body lines are logged as ``stdout: …`` / ``stderr: …``.
-    Private key material and mms3 access/secret tokens are never logged. The
-    returned strings are **raw** (unredacted) so callers can parse keys.
+    When ``progress`` is true, emit ``Still running …`` every 30s so long quiet
+    CLIs do not look hung. Private key material and mms3 access/secret tokens
+    are never logged. The returned strings are **raw** (unredacted) so callers
+    can parse keys.
     """
-    del host  # host is reserved for callers; live lines use stdout:/stderr: labels.
     emit = log_line if log_line is not None else logger.info
     scrub_mms3 = argv_may_emit_mms3_keys(argv or [])
     out_chunks: list[str] = []
@@ -638,6 +686,12 @@ def _stream_remote_output(
     )
     out_thread.start()
     err_thread.start()
-    out_thread.join()
-    err_thread.join()
+    join_threads_with_progress(
+        [out_thread, err_thread],
+        started=progress_started if progress_started is not None else time.monotonic(),
+        display=progress_display or "(remote)",
+        host=progress_host or host,
+        username=progress_username,
+        progress=progress,
+    )
     return "".join(out_chunks), "".join(err_chunks)

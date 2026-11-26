@@ -45,7 +45,7 @@ RHEL BYOL custom images often have no files under `/etc/yum.repos.d`. When `os.*
 
 `prepare_nodes` calls `workflows.scale.peer_ssh.ensure_mesh_ssh_for_cluster` for **full-mesh** root SSH (required by `spectrumscale install --precheck`): shared keypair on every Scale node, `/etc/hosts`, `known_hosts`, and BatchMode verify for every hostname pair. There is no separate CLI — mesh SSH is part of `ceph-zypper deploy`. The shared root key is created once on the admin/donor VSI (`test -f /root/.ssh/id_rsa || ssh-keygen`) and reused on continue-deploy; it is not stored on the controller. Fetching that private key uses `secret=True` so PEM material never appears in Jenkins logs. Re-running deploy without `--fresh` re-applies mesh. After adding a node in code/tests, call `ensure_mesh_ssh(nodes, runner, key_donor=admin)` with the full membership list.
 
-SSH logging uses the standard logger (`helpers.ssh`). Default `--ssh-log summary` prints a compact announce plus response (empty streams omitted; labels only when both streams have content, or stderr-only):
+SSH logging uses the standard logger (`helpers.ssh`). Default `--ssh-log summary` announces **before** the wait, logs `Still running: … (Ns elapsed)` every 30s while a quiet CLI runs, then prints a compact response/exit (empty streams omitted; labels only when both streams have content, or stderr-only):
 
 ```
 Running command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 … on 10.243.36.93 (root)
@@ -53,4 +53,4 @@ Running command: /usr/lpp/mmfs/bin/mms3 account create zyp-acc-1 … on 10.243.3
   exit: 0 (5.2s)
 ```
 
-There is no SSH START/END chrome. `--ssh-log full` streams stdout/stderr live after the same announce line. Failures use the same shape at ERROR. Path probes and housekeeping stay at DEBUG. Private-key PEM and `mms3 account` key tokens are redacted in logs only. Pytest wraps each case with `TEST START` / `TEST END` (raw newline before the formatted line so `-v` + `-s` do not mash the nodeid). Console logging uses the current `sys.stderr` so without `-s` capture hides INFO (`--log-file` still records DEBUG). Pass `ceph-zypper run-tests … -- -s` for live console INFO. Avoid `--log-cli-level` (duplicates every line).
+There is no SSH START/END chrome. `--ssh-log full` streams each stdout/stderr line live after the same announce (plus the same 30s progress lines if the remote is quiet). Failures use the same shape at ERROR. Path probes and housekeeping stay at DEBUG. Private-key PEM and `mms3 account` key tokens are redacted in logs only. Pytest wraps each case with `TEST START` / `TEST END` (raw newline before the formatted line so `-v` + `-s` do not mash the nodeid). Console logging uses the current `sys.stderr` so without `-s` capture hides INFO (`--log-file` still records DEBUG). Pass `ceph-zypper run-tests … -- -s` for live console INFO. Avoid `--log-cli-level` (duplicates every line).

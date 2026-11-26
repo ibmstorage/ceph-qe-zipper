@@ -13,6 +13,7 @@ from helpers.ssh import (
     get_ssh_log_mode,
     is_housekeeping_argv,
     is_probe_argv,
+    join_threads_with_progress,
     redact_argv,
     redact_mms3_keys_in_line,
     redact_remote_line,
@@ -184,6 +185,30 @@ def test_ssh_log_mode_roundtrip(monkeypatch) -> None:
         assert get_ssh_log_mode() == "summary"
     finally:
         set_ssh_log_mode(previous)
+
+
+def test_join_threads_with_progress_emits_still_running(caplog) -> None:
+    import threading
+    import time
+
+    def _slow() -> None:
+        time.sleep(0.35)
+
+    thread = threading.Thread(target=_slow, daemon=True)
+    started = time.monotonic()
+    thread.start()
+    with caplog.at_level(logging.INFO, logger="helpers.ssh"):
+        join_threads_with_progress(
+            [thread],
+            started=started,
+            display="mms3 config change ALLOW_HTTP=true --force",
+            host="10.0.0.1",
+            username="root",
+            progress=True,
+            interval_sec=0.1,
+        )
+    assert any("Still running:" in record.getMessage() for record in caplog.records)
+    assert any("10.0.0.1" in record.getMessage() for record in caplog.records)
 
 
 def test_mms3_key_redaction_in_log_lines() -> None:

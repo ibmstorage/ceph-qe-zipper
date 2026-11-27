@@ -80,6 +80,7 @@ def test_mms3_account_and_bucket_argv() -> None:
         "config",
         "change",
         "ALLOW_HTTP=true",
+        "--force",
     ]
     assert runner.calls[2][1] == [
         "/usr/lpp/mmfs/bin/mms3",

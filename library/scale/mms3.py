@@ -116,14 +116,21 @@ class MmS3:
             self._binary,
         )
 
-    def config_change(self, *settings: str) -> str:
-        """Change S3 config (e.g. ``ALLOW_HTTP=true``). Restarts S3 on CES nodes."""
+    def config_change(self, *settings: str, force: bool = True) -> str:
+        """Change S3 config (e.g. ``ALLOW_HTTP=true``). Restarts S3 on CES nodes.
+
+        ``--force`` is on by default so non-interactive SSH does not hang on the
+        ``[y|n]`` restart confirmation prompt.
+        """
         if not settings or any("=" not in item for item in settings):
             raise UnsupportedScaleCommand("mms3 config change requires Option=Value settings")
+        argv = [self._binary, "config", "change", *settings]
+        if force:
+            argv.append("--force")
         return _invoke(
             self._runner,
             self._host,
-            [self._binary, "config", "change", *settings],
+            argv,
             self._binary,
         )
 

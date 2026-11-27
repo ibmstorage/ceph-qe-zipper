@@ -25,8 +25,8 @@ ssh_admin "/usr/lpp/mmfs/bin/mms3 config list" | grep -i ALLOW_HTTP
 If `ALLOW_HTTP : false`, either enable it or **SKIP** this TC:
 
 ```bash
-# Optional (lab only) — matches deploy setup behavior
-ssh_admin "/usr/lpp/mmfs/bin/mms3 config change ALLOW_HTTP=true"
+# Optional (lab only) — matches deploy setup behavior (--force skips [y|n] restart prompt)
+ssh_admin "/usr/lpp/mmfs/bin/mms3 config change ALLOW_HTTP=true --force"
 ```
 
 ### Steps

@@ -300,7 +300,8 @@ def setup_ces_s3(
     Ensure S3 account + bucket exist for lab IO.
 
     Creates ``{filesystem.mount}/{S3_BUCKETS_SUBDIR}`` and a bucket directory under it.
-    Enables ``ALLOW_HTTP=true`` so lab HTTP clients match Scale's NooBaa defaults.
+    Enables ``ALLOW_HTTP=true --force`` so lab HTTP clients match Scale's NooBaa
+    defaults without hanging on the interactive S3 restart prompt.
     Idempotent when account/bucket already listed by ``mms3``.
     """
     if "s3" not in spec.ces.protocols:

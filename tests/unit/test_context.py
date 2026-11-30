@@ -28,7 +28,7 @@ def test_ibm_profile_uses_the_interop_lab() -> None:
     assert ibm["vpc_name"] == "vpc-rgw"
     assert ibm["subnet_name"] == "sn-rgw-eu-de-1"
     assert ibm["security_group"] == "sg-rgw"
-    assert ibm["ssh_key_names"] == ["ceph-qe-sa", "ceph-qe-sa-svc"]
+    assert ibm["ssh_key_names"] == ["ci-user-rsa-fips"]
     assert ibm["credential_profile"] == "ibm_qe"
     os_cfg = env.clusters["scale-1"].resolved["os"]
     assert isinstance(os_cfg, dict)

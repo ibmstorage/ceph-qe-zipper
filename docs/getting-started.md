@@ -18,7 +18,7 @@ Then:
 
 1. Copy [`configs/credentials.yaml.example`](../configs/credentials.yaml.example) to `configs/credentials.yaml` (gitignored).
 2. Set `accounts.ibm_qe.ibmcloud.api_key`.
-3. Set `ssh_private_key` to a private key that matches **at least one** IBM Cloud key in `configuration.yaml` `ssh_key_names` (lab default includes `ceph-qe-sa`). Those IBM Cloud keys are attached at VSI create.
+3. Set `ssh_private_key` to a private key that matches **at least one** IBM Cloud key in `configuration.yaml` `ssh_key_names` (lab default: `ci-user-rsa-fips`). Those IBM Cloud keys are attached at VSI create.
 4. Set `ssh_authorized_keys` to local `.pub` files to append after create (laptop keys not in IBM Cloud). Missing paths fail **before** any cloud create.
 5. For RHEL BYOL images (empty yum repos), set `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). The OS profile `subscription.enabled: true` registers each Scale node with `subscription-manager` and enables repos from `configs/os/rhel-<major>.yaml` before `dnf`.
 6. Point deploy at a local Scale installer file or folder (`--installer-export`), or set `scale_installer` in credentials.

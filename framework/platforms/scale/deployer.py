@@ -155,7 +155,7 @@ def _precheck_operator_ssh_keys(
     lines = precheck_public_keys(configured=configured, private_key=ssh_private_key)
     if not lines:
         ibm = spec.resolved.get("ibm_cloud")
-        key_names = "ceph-qe-sa"
+        key_names = "ci-user-rsa-fips"
         if isinstance(ibm, dict):
             try:
                 key_names = ", ".join(ibm_ssh_key_names(ibm))

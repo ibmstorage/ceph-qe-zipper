@@ -126,6 +126,38 @@ def test_deploy_parses_repeated_ssh_public_key(tmp_path: Path) -> None:
     assert args.ssh_public_keys == [str(pub_a), str(pub_b)]
 
 
+def test_parse_ocpvirt_namespace() -> None:
+    from cli.args import parse_args
+
+    deploy = parse_args(
+        [
+            "deploy",
+            "--context",
+            "deployments/infra/scale/scale-ocpvirt-ces.yaml",
+            "--env-name",
+            "unit",
+            "--ocpvirt-namespace",
+            "lab-profile-a",
+            "--dry-run",
+            "--installer-export",
+            "nfs.lab.example:/export/scale",
+        ]
+    )
+    assert deploy.ocpvirt_namespace == "lab-profile-a"
+    teardown = parse_args(
+        [
+            "teardown",
+            "--env-name",
+            "unit",
+            "--ocpvirt-namespace",
+            "lab-profile-b",
+            "--level",
+            "all",
+        ]
+    )
+    assert teardown.ocpvirt_namespace == "lab-profile-b"
+
+
 def test_deploy_accepts_a_dev_build_location(tmp_path: Path) -> None:
     creds = write_test_credentials(tmp_path)
     code = main(

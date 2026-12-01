@@ -53,7 +53,18 @@ def log_deploy_plan(env: EnvContext, cluster_id: str, *, dry_run: bool) -> None:
         package.build,
     )
     ibm = spec.resolved.get("ibm_cloud")
-    if isinstance(ibm, dict):
+    ocp = spec.resolved.get("ocpvirt")
+    if spec.infra == "ocpvirt" and isinstance(ocp, dict):
+        logger.info(
+            "OCP Virt server=%s namespace=%s network=%s storage_class=%s profile=%s",
+            ocp.get("server"),
+            ocp.get("namespace"),
+            ocp.get("network"),
+            ocp.get("storage_class"),
+            ocp.get("profile") or "o1.large",
+        )
+        logger.info("OCP Virt image_name=%s", ocp.get("image_name"))
+    elif isinstance(ibm, dict):
         logger.info(
             "IBM Cloud region=%s vpc=%s subnet=%s sg=%s resource_group=%s",
             ibm.get("region"),
@@ -67,7 +78,7 @@ def log_deploy_plan(env: EnvContext, cluster_id: str, *, dry_run: bool) -> None:
         except ValueError as exc:
             logger.warning("IBM Cloud SSH keys: %s", exc)
     os_cfg = spec.resolved.get("os")
-    if isinstance(os_cfg, dict):
+    if isinstance(os_cfg, dict) and spec.infra != "ocpvirt":
         image_rg = os_cfg.get("image_resource_group") or ""
         if not image_rg and isinstance(ibm, dict):
             image_rg = str(ibm.get("resource_group") or "")
@@ -82,7 +93,7 @@ def preflight_before_provision(
     dry_run: bool,
     ssh_private_key: str,
 ) -> CloudIds:
-    """Validate installer/SSH paths and resolve cloud IDs before creating VSIs."""
+    """Validate installer/SSH paths and resolve cloud IDs before creating nodes."""
     log_deploy_plan(env, cluster_id, dry_run=dry_run)
     spec = env.clusters[cluster_id]
     package = spec.installer
@@ -103,7 +114,10 @@ def preflight_before_provision(
             )
         logger.info("Preflight: SSH private key OK (%s)", key_path)
 
-    logger.info("Preflight: resolving IBM Cloud VPC, subnet, SG, image, and SSH keys...")
+    if spec.infra == "ocpvirt":
+        logger.info("Preflight: resolving OCP Virt namespace, image, and network...")
+    else:
+        logger.info("Preflight: resolving IBM Cloud VPC, subnet, SG, image, and SSH keys...")
     cloud = provider.lookup()
     logger.info(
         "Preflight OK: zone=%s image_id=%s ssh_key_ids=%s vpc_id=%s subnet_id=%s",

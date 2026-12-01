@@ -7,8 +7,8 @@ A context file is the scenario. Profiles fill in the lab. `ceph-zypper deploy --
 | Field | Meaning |
 |-------|---------|
 | `platform` | `scale` |
-| `infra` | `ibm_cloud` |
-| `infra_profile` | Key under `ibm_cloud` in configuration.yaml |
+| `infra` | `ibm_cloud` or `ocpvirt` |
+| `infra_profile` | Key under `ibm_cloud` or `ocpvirt` in configuration.yaml |
 | `os_profile` | Key under `os` |
 | `scale_profile` | Key under `scale` |
 | `nodes` | List of node specs |
@@ -30,12 +30,14 @@ Exactly one node must include `admin`.
 
 When either replica count is 2, NSD volumes must sit in at least two failure groups. Set `nsd_access: shared` only when the same physical disk is visible on a secondary server; that mode also requires an NSD partner in another failure group. IBM Cloud VPC contexts use `nsd_access: local`.
 
+NSD guest paths: IBM VPC `/dev/vdb+`; OCP Virt `/dev/vdc+` (root=`vda`, cloud-init=`vdb`).
+
 ## Client fields
 
 | Field | Meaning |
 |-------|---------|
-| `infra` | `ibm_cloud` |
-| `count` | Number of client VSIs |
+| `infra` | `ibm_cloud` or `ocpvirt` (must match the cluster) |
+| `count` | Number of client VSIs / VMs |
 | `os_profile` | Key under `os` |
 | `access` | `protocol` (CES NFS/SMB/S3) or `gpfs` (Scale client POSIX). Default `protocol`. |
 | `protocols` | For `access: protocol` only — protocols this client will mount. Must be empty for `access: gpfs`. |
@@ -98,6 +100,17 @@ context:
 ```
 
 The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `address_count: 1`.
+
+## OCP Virtualization (`scale-ocpvirt-ces.yaml`)
+
+Same four-node CES layout as `scale-ibm-vpc-ces.yaml` (protocol client + `access: gpfs` Scale client), but `infra: ocpvirt` / `os_profile: rhel9-ocpvirt`. Nodes are KubeVirt VMs (`o1.large`); guest image `datasource://rhel96`; RHSM on; `secure_boot: false`. CES addresses from `ces_ip_start` / `ces_ip_pool` (Multus L2). Run from a host that reaches the OpenShift API and guest IPs. Default context profile is `rdu3_ceph_core`; other cephci tenants (`rdu3_ceph_ci`, `rdu3_ceph_jenkins`, `rdu3_ceph_perf`, `rdu3_ceph_sys_test`, `rdu3_ceph_teuthology`) are in `configuration.yaml` — select via `ocpvirt.namespace`, `--ocpvirt-namespace`, or `infra_profile`.
+
+```bash
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ocpvirt-ces.yaml \
+  --env-name my-ocp-scale \
+  --installer-export /path/to/Storage_Scale_*-Linux-install
+```
 
 ## Dedicated CES + S3 (`scale-ibm-vpc-ces-s3.yaml`)
 

@@ -38,7 +38,12 @@ Lab-specific image profiles live under `os` in `configuration.yaml`. Shared per-
 
 To target another RHEL major: add or edit `configs/os/rhel-<N>.yaml`, add an `os.rhelN-default` profile with that `major` and image, then set `os_profile` in the deployment YAML.
 
-RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). Do not put passwords or activation keys in `configuration.yaml`.
+| OS profile | Infra | RHSM |
+|------------|-------|------|
+| `rhel9-default` | IBM Cloud VPC BYOL image | `subscription.enabled: true` — needs `rhel_subscription` |
+| `rhel9-ocpvirt` / `rhel10-ocpvirt` | OCP Virt CDI DataSource | `subscription.enabled: true` — needs `rhel_subscription`. `rhel9-ocpvirt` uses lab `rhel96`. |
+
+RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). Optional `serverurl` / `baseurl` for stage CDN. Do not put passwords or activation keys in `configuration.yaml`.
 
 ## scale
 
@@ -54,6 +59,29 @@ RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` 
 | `volume_name` | yes | Default filesystem name |
 | `mount` | yes | Default mount point |
 
+## ocpvirt
+
+OpenShift Virtualization (KubeVirt) tenant settings. Auth token stays in `credentials.yaml`.
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `server` | yes | OpenShift API URL (e.g. `https://10.5.229.33:6443`) |
+| `namespace` | yes | Runtime namespace for VMs and DataVolumes |
+| `storage_class` | yes | StorageClass for root and data DataVolumes |
+| `network` | yes | Multus NAD name, or `default` for pod networking |
+| `root_disk_size` | no | Root disk size (default `80Gi`) |
+| `profile` | no | Default `VirtualMachineClusterInstancetype` (default `o1.large`) |
+| `image_name` | no | CDI image, often `datasource://rhel96` |
+| `datasources` | recommended | Map short aliases to full `datasource://ns/name` URLs |
+| `ces_ip_start` | yes* | First CES address on the Multus subnet (sequential) |
+| `ces_ip_pool` | yes* | Explicit list of CES addresses (alternative to `ces_ip_start`) |
+| `secure_boot` | no | EFI Secure Boot (default `false`) |
+| `access_modes` | no | PVC access modes (default `ReadWriteOnce`) |
+
+\* One of `ces_ip_start` or `ces_ip_pool` is required.
+
+Shipped profiles (cephci `conf/ocpvirt/`): `rdu3_ceph_core`, `rdu3_ceph_ci`, `rdu3_ceph_jenkins`, `rdu3_ceph_perf`, `rdu3_ceph_sys_test`, `rdu3_ceph_teuthology`. Select with `credentials.yaml` → `ocpvirt.namespace`, CLI `--ocpvirt-namespace`, or context `infra_profile`.
+
 ## ces
 
 A named profile may be empty. Protocols and `address_count` come from the deployment context.
@@ -67,6 +95,12 @@ accounts:
       api_key: "<ibm-cloud-api-key>"
       cos_hmac_access_key_id: "<optional-cos-hmac-access-key>"
       cos_hmac_secret_access_key: "<optional-cos-hmac-secret-key>"
+
+# Required for infra: ocpvirt. No IBM api_key needed.
+ocpvirt:
+  token: "<openshift-sa-bearer-token>"
+  ssl_ca_cert: "~/ocpvirt-ca.crt"
+  namespace: "<ocpvirt-profile>"
 
 scale_installer:
   nfs_server: "<nfs-server>:/export/storage-scale"

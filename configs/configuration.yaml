@@ -40,17 +40,25 @@ os:
     subscription:
       enabled: true
       auto_attach: true
-  # Example for a future RHEL 10 image (uncomment and set image_name when available):
-  # rhel10-default:
-  #   family: rhel
-  #   package_manager: dnf
-  #   major: 10
-  #   image_name: rhel-10-server-amd64-kvm
-  #   image_resource_group: qe
-  #   image_region: eu-de
-  #   subscription:
-  #     enabled: true
-  #     auto_attach: true
+  # OCP Virt CDI (lab rhel96) + RHSM
+  rhel9-ocpvirt:
+    family: rhel
+    package_manager: dnf
+    major: 9
+    minor: 6
+    image_name: datasource://rhel96
+    subscription:
+      enabled: true
+      auto_attach: true
+  rhel10-ocpvirt:
+    family: rhel
+    package_manager: dnf
+    major: 10
+    minor: 0
+    image_name: datasource://rhel10
+    subscription:
+      enabled: true
+      auto_attach: true
 
 scale:
   scale-6.0-toolkit:
@@ -73,6 +81,120 @@ scale:
     cluster_name_suffix: _cluster
     volume_name: scale_volume
     mount: /ibm/scale_volume
+
+# OpenShift Virtualization (KubeVirt) — cephci conf/ocpvirt/* tenants.
+# Select with credentials ocpvirt.namespace, --ocpvirt-namespace, or context infra_profile.
+# Auth stays in credentials.yaml. CES starts are staggered on shared Multus L2.
+ocpvirt:
+  rdu3_ceph_core:
+    server: https://10.5.229.33:6443
+    namespace: ceph-core--runtime-int
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    subnet: 192.168.0.0/20
+    root_disk_size: 80Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    ces_ip_start: 192.168.0.210
+    datasources:
+      rhel8: datasource://ceph-core--runtime-int/rhel810-iso
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://ceph-core--runtime-int/rocky10-iso
+      rhel94: datasource://ceph-core--runtime-int/rhel94-iso
+      rhel96: datasource://ceph-core--runtime-int/rhel96-iso
+  rdu3_ceph_ci:
+    server: https://10.5.229.33:6443
+    namespace: ceph-ci--runtime-int
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    subnet: 192.168.0.0/20
+    root_disk_size: 80Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    ces_ip_start: 192.168.0.213
+    datasources:
+      rhel8: datasource://ceph-ci--runtime-int/rhel810-iso
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://ceph-ci--runtime-int/rocky10-iso
+      rhel94: datasource://ceph-ci--runtime-int/rhel94-iso
+      rhel96: datasource://ceph-ci--runtime-int/rhel96-iso
+  rdu3_ceph_jenkins:
+    server: https://10.5.229.33:6443
+    namespace: ceph-jenkins--runtime-int
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    subnet: 192.168.0.0/20
+    root_disk_size: 80Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    ces_ip_start: 192.168.0.216
+    datasources:
+      rhel8: datasource://ceph-jenkins--runtime-int/rhel810-iso
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://ceph-jenkins--runtime-int/rocky10-iso
+      rhel94: datasource://ceph-jenkins--runtime-int/rhel94-iso
+      rhel96: datasource://ceph-jenkins--runtime-int/rhel96-iso
+  rdu3_ceph_perf:
+    server: https://10.5.229.33:6443
+    namespace: ceph-perf--runtime-int
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    subnet: 192.168.0.0/20
+    root_disk_size: 80Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    ces_ip_start: 192.168.0.219
+    datasources:
+      rhel8: datasource://ceph-perf--runtime-int/rhel810-iso
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://ceph-perf--runtime-int/rocky10-iso
+      rhel94: datasource://ceph-perf--runtime-int/rhel94-iso
+      rhel96: datasource://ceph-perf--runtime-int/rhel96-iso
+  rdu3_ceph_sys_test:
+    server: https://10.5.229.33:6443
+    namespace: ceph-sys-test--runtime-int
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    subnet: 192.168.0.0/20
+    root_disk_size: 65Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    ces_ip_start: 192.168.0.222
+    datasources:
+      rhel8: datasource://ceph-sys-test--runtime-int/rhel810-iso
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://ceph-sys-test--runtime-int/rocky10-iso
+      rhel94: datasource://ceph-sys-test--runtime-int/rhel94-iso
+      rhel96: datasource://ceph-sys-test--runtime-int/rhel96-iso
+  rdu3_ceph_teuthology:
+    server: https://10.5.229.33:6443
+    namespace: ceph-teuthology--runtime-int
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    subnet: 192.168.0.0/20
+    root_disk_size: 80Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    ces_ip_start: 192.168.0.225
+    access_modes:
+      - ReadWriteMany
+    datasources:
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://ceph-teuthology--runtime-int/rocky10-iso
+      rhel94: datasource://ceph-teuthology--runtime-int/rhel94-iso
+      rhel96: datasource://ceph-teuthology--runtime-int/rhel96-iso
 
 ces:
   ces-default: {}

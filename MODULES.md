@@ -26,6 +26,7 @@
 | New install step | `workflows/scale/` taking a `ClusterSpec` |
 | New profile | `configs/configuration.yaml` and `configs/README.md` |
 | New environment | `deployments/infra/scale/*.yaml` and `deployments/README.md` |
+| OCP Virt / KubeVirt cloud | `library/ocpvirt/` (implements `CloudProvider`) + `ocpvirt` profiles in `configs/configuration.yaml` |
 | Live test | `tests/sanity/` or `tests/protocols/` |
 | Fixture | `framework/fixtures/` |
 
@@ -40,7 +41,7 @@ work/context/{env-name}/
 └── artifacts/
 ```
 
-`ceph-zypper deploy` writes `run.yaml` after provision and toolkit. `ceph-zypper teardown --level all` deletes IBM resources by env name prefix.
+`ceph-zypper deploy` writes `run.yaml` after provision and toolkit. `ceph-zypper teardown --level all` deletes cloud resources by env name prefix (IBM VPC or OCP Virt VMs, selected via `--context` or `--infra`).
 
 ## Docs with every change
 

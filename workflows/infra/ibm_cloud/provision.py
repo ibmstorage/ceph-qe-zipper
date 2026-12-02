@@ -188,7 +188,7 @@ def _reserve_scale_nodes(
                 volume_count=len(node.volumes),
                 volume_capacity_gb=node.volumes[0].capacity_gb if node.volumes else 0,
                 tags={**tags_base, TAG_ROLE: "scale", "node-id": node.id},
-                expected_devices=_expected_devices(node),
+                expected_devices=_expected_devices(node, provider),
             )
         )
     return pending
@@ -229,10 +229,14 @@ def _reserve_clients(
     return pending
 
 
-def _expected_devices(node: NodeSpec) -> tuple[str, ...]:
+def _expected_devices(node: NodeSpec, provider: CloudProvider) -> tuple[str, ...]:
     if not node.volumes:
         return ()
-    return tuple(f"/dev/vd{chr(ord('b') + index)}" for index in range(len(node.volumes)))
+    count = len(node.volumes)
+    custom = getattr(provider, "data_disk_devices", None)
+    if callable(custom):
+        return tuple(custom(count))
+    return tuple(f"/dev/vd{chr(ord('b') + index)}" for index in range(count))
 
 
 def _with_devices(provisioned: ProvisionedNode, pending: _PendingVsi) -> ProvisionedNode:

@@ -16,6 +16,8 @@ class RhsmSpec:
     password: str = ""
     repos: tuple[str, ...] = ()
     auto_attach: bool = True
+    serverurl: str = ""
+    baseurl: str = ""
 
     def validate(self) -> None:
         if not self.enabled:
@@ -37,7 +39,7 @@ def register_argv(spec: RhsmSpec) -> list[str]:
     """Build subscription-manager register argv. Prefer activation key."""
     spec.validate()
     if spec.org_id and spec.activation_key:
-        return [
+        argv = [
             "subscription-manager",
             "register",
             "--org",
@@ -46,17 +48,22 @@ def register_argv(spec: RhsmSpec) -> list[str]:
             spec.activation_key,
             "--force",
         ]
-    argv = [
-        "subscription-manager",
-        "register",
-        "--username",
-        spec.username,
-        "--password",
-        spec.password,
-        "--force",
-    ]
-    if spec.auto_attach:
-        argv.append("--auto-attach")
+    else:
+        argv = [
+            "subscription-manager",
+            "register",
+            "--username",
+            spec.username,
+            "--password",
+            spec.password,
+            "--force",
+        ]
+        if spec.auto_attach:
+            argv.append("--auto-attach")
+    if spec.serverurl:
+        argv.extend(["--serverurl", spec.serverurl])
+    if spec.baseurl:
+        argv.extend(["--baseurl", spec.baseurl])
     return argv
 
 

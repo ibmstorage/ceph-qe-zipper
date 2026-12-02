@@ -24,6 +24,9 @@ class Args:
     work_dir: str = ""
     ssh_private_key: str = ""
     ssh_public_keys: list[str] = field(default_factory=list)
+    infra: str = "ibm_cloud"
+    infra_profile: str = ""
+    ocpvirt_namespace: str = ""
     dry_run: bool = False
     fresh: bool = False
     verbose: bool = False
@@ -78,6 +81,11 @@ def parse_args(argv: list[str] | None = None) -> Args:
             "Without this flag, deploy reuses matching VSI/IP names and continues."
         ),
     )
+    deploy.add_argument(
+        "--ocpvirt-namespace",
+        default="",
+        help="OCP Virt profile under ocpvirt in configuration.yaml",
+    )
 
     tests = sub.add_parser("run-tests", help="Run pytest against an environment.")
     _add_common(tests)
@@ -97,9 +105,25 @@ def parse_args(argv: list[str] | None = None) -> Args:
     teardown.add_argument("--env-name", required=True)
     teardown.add_argument("--level", choices=TEARDOWN_LEVELS, default="all")
     teardown.add_argument(
+        "--infra",
+        choices=["ibm_cloud", "ocpvirt"],
+        default="ibm_cloud",
+        help="Cloud backend for teardown when --context is omitted (default: ibm_cloud)",
+    )
+    teardown.add_argument(
+        "--infra-profile",
+        default="",
+        help="Profile under ibm_cloud or ocpvirt in configuration.yaml",
+    )
+    teardown.add_argument(
+        "--ocpvirt-namespace",
+        default="",
+        help="OCP Virt profile under ocpvirt in configuration.yaml (implies --infra ocpvirt)",
+    )
+    teardown.add_argument(
         "--dry-run",
         action="store_true",
-        help="Skip live IBM Cloud deletes",
+        help="Skip live cloud deletes",
     )
 
     known, extra = parser.parse_known_args(argv)
@@ -118,6 +142,9 @@ def parse_args(argv: list[str] | None = None) -> Args:
         work_dir=str(getattr(known, "work_dir", "") or ""),
         ssh_private_key=str(getattr(known, "ssh_private_key", "") or ""),
         ssh_public_keys=[str(item) for item in (getattr(known, "ssh_public_keys", None) or [])],
+        infra=str(getattr(known, "infra", "ibm_cloud") or "ibm_cloud"),
+        infra_profile=str(getattr(known, "infra_profile", "") or ""),
+        ocpvirt_namespace=str(getattr(known, "ocpvirt_namespace", "") or ""),
         dry_run=bool(getattr(known, "dry_run", False)),
         fresh=bool(getattr(known, "fresh", False)),
         verbose=bool(getattr(known, "verbose", False)),

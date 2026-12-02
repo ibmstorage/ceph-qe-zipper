@@ -17,9 +17,9 @@ ibm_cloud:
     # Singular ssh_key_name still works. Local .pub files go in credentials.yaml
     # ssh_authorized_keys (appended after create), not here.
     ssh_key_names:
-      - ceph-qe-sa
-      - ceph-qe-sa-svc
-      # - another-vpc-key-already-in-ibm-cloud
+      # Matches Casc/Jenkins vmLoginAccessKey ← /secrets/ceph_qe_sa_svc_fips.
+      - ci-user-rsa-fips
+
     zone: ""
 
 os:

@@ -12,7 +12,7 @@
 | `vpc_name` | yes | Existing VPC. Lab value: `vpc-rgw`. |
 | `subnet_name` | yes | Existing subnet. Lab value: `sn-rgw-eu-de-1`. |
 | `security_group` | yes | Existing security group. Lab value: `sg-rgw`. |
-| `ssh_key_names` | yes* | List of SSH key **names already registered in IBM Cloud**. Every listed key is attached to each VSI at create. Lab default: `[ceph-qe-sa, ceph-qe-sa-svc]`. |
+| `ssh_key_names` | yes* | List of SSH key **names already registered in IBM Cloud**. Every listed key is attached to each VSI at create. Lab default: `[ci-user-rsa-fips]` (matches Casc/Jenkins `vmLoginAccessKey` ← `/secrets/ceph_qe_sa_svc_fips`). |
 | `ssh_key_name` | yes* | Singular form still accepted. Prefer `ssh_key_names` when more than one key is needed. |
 | `zone` | yes | Availability zone. Empty means use the zone of `subnet_name`. |
 
@@ -78,7 +78,7 @@ scale_installer:
 
 `nfs_server`, `http_url`, or `local_path` fills the installer location. `--installer-export` overrides it. For `local`, deploy uploads that file to the admin node before `--silent`. A folder with one `Storage_Scale_*-Linux-install` file is used as-is. A folder with several requires `filename` or `--installer-filename`.
 
-Optional `ssh_private_key` is the local private key `ceph-zypper` uses for the **first** SSH into new VSIs. It must match **at least one** of the IBM Cloud keys listed in `ssh_key_names` (usually `ceph-qe-sa`). Default when unset: `~/.ssh/id_rsa`.
+Optional `ssh_private_key` is the local private key `ceph-zypper` uses for the **first** SSH into new VSIs. It must match **at least one** of the IBM Cloud keys listed in `ssh_key_names` (lab default: `ci-user-rsa-fips`). Default when unset: `~/.ssh/id_rsa`.
 
 Optional `ssh_authorized_keys` is a list of **local** `.pub` files. After each VSI is up (using an IBM Cloud key), deploy appends those lines to `/root/.ssh/authorized_keys` on every Scale node and client. Anyone holding the matching private key can then log in, even if that key was never uploaded to IBM Cloud. The sibling `<ssh_private_key>.pub` is added automatically when that file exists. CLI `--ssh-public-key` (repeatable) merges with this list.
 

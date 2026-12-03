@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Linear copy-paste: clone → build → daemon up (lab defaults).
 # Prefer /root/bringup-rgw-nsfs.sh for restartable steps.
+# Docs (preferred branch/paths for labs): docs/zgw-rgw-nsfs-install.md
+# This file’s REPO_URL/BRANCH/GPFS_ROOT remain legacy; prefer doc exports.
 set -euo pipefail
 
 export REPO_URL=https://github.com/linuxbox2/ceph.git

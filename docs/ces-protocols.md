@@ -6,6 +6,8 @@ The context lists protocols under `services.ces.protocols`. Supported names are 
 
 CES S3 is Scale’s integrated S3 stack (NooBaa NSFS on protocol nodes). Buckets map to directories on the Scale filesystem.
 
+Lab alternative (standalone RGW NSFS / **ZGW** on protocol-node `:8000`, not wired into `mms3`/`mmces`): [zgw-rgw-nsfs-install.md](zgw-rgw-nsfs-install.md).
+
 **Deploy procedure (lab):**
 
 1. Use a context with dedicated protocol nodes and **`protocols: [s3]`** only (example: `deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml` — no NFS/SMB).

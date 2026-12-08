@@ -23,6 +23,7 @@ Prefer updating docs in the same edit set as the code. Incomplete docs block the
 | Scale install / toolkit | `docs/scale-install.md` |
 | Inventory / teardown | `docs/inventory-and-teardown.md` |
 | CES protocols | `docs/ces-protocols.md` |
+| ZGW / RGW NSFS (`build/zgw-build-install.sh`) | `docs/zgw-rgw-nsfs-install.md` |
 | Product overview | `docs/storage-scale.md` |
 | Contributing / gate | `CONTRIBUTING.md` |
 

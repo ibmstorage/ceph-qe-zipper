@@ -1,6 +1,6 @@
 # Architecture
 
-`ceph-zypper` loads a deployment YAML, merges profiles from `configs/configuration.yaml`, and builds a `ClusterSpec`. Workflows call `library/scale` methods. Those methods emit one argv list per documented verb.
+`ceph-zypper` loads a deployment YAML, merges profiles from `configs/configuration.yaml` plus sibling `configs/infra.yaml` (OCP Virt), and builds a `ClusterSpec`. Workflows call `library/scale` methods. Those methods emit one argv list per documented verb.
 
 ```text
 cli deploy / teardown / run-tests

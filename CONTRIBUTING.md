@@ -34,7 +34,7 @@ Treat docs as part of the definition of done:
 |-----------------|--------------------------------|
 | CLI / quickstart / install | `README.md`, `docs/getting-started.md` |
 | Credentials or SSH keys | `configs/README.md`, `configs/credentials.yaml.example`, `docs/getting-started.md` |
-| Profiles / configuration | `configs/README.md`, `configs/configuration.yaml` comments |
+| Profiles / configuration | `configs/README.md`, `configs/configuration.yaml` / `configs/infra.yaml` comments |
 | Deployments / topology | `deployments/README.md`, example YAML |
 | Scale install / toolkit | `docs/scale-install.md`, `docs/storage-scale.md` if product story changes |
 | Inventory / teardown | `docs/inventory-and-teardown.md`, `MODULES.md` |

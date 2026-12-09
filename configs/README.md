@@ -1,6 +1,6 @@
 # Profiles
 
-`configs/configuration.yaml` holds lab defaults. A deployment context names a profile; it does not copy the VPC or the installer path.
+`configs/configuration.yaml` holds lab defaults and OCP Virt **tenant** profiles. Shared OCP Virt fields live once in sibling [`infra.yaml`](infra.yaml) (`rdu3_defaults`) and are merged at load. A deployment context names a profile; it does not copy the VPC or the installer path.
 
 ## ibm_cloud
 
@@ -38,7 +38,12 @@ Lab-specific image profiles live under `os` in `configuration.yaml`. Shared per-
 
 To target another RHEL major: add or edit `configs/os/rhel-<N>.yaml`, add an `os.rhelN-default` profile with that `major` and image, then set `os_profile` in the deployment YAML.
 
-RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). Do not put passwords or activation keys in `configuration.yaml`.
+| OS profile | Infra | RHSM |
+|------------|-------|------|
+| `rhel9-default` | IBM Cloud VPC BYOL image | `subscription.enabled: true` — needs `rhel_subscription` |
+| `rhel9-ocpvirt` / `rhel10-ocpvirt` | OCP Virt CDI DataSource | `subscription.enabled: true` — needs `rhel_subscription`. `rhel9-ocpvirt` uses lab `rhel96`. |
+
+RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). Optional `serverurl` / `baseurl` for stage CDN. Do not put passwords or activation keys in `configuration.yaml`.
 
 ## scale
 
@@ -54,6 +59,32 @@ RHSM secrets belong in `credentials.yaml` under `rhel_subscription` (`username` 
 | `volume_name` | yes | Default filesystem name |
 | `mount` | yes | Default mount point |
 
+## ocpvirt
+
+OpenShift Virtualization (KubeVirt). Shared RDU3 fields are only in [`infra.yaml`](infra.yaml) under `rdu3_defaults`. Tenant profiles in `configuration.yaml` use `extends: rdu3_defaults` and set what differs (`namespace`, `ces_ip_start`, occasional overrides). Nested maps such as `datasources` are deep-merged. Strings may use `{namespace}`, expanded from the resolved tenant `namespace`. Auth token stays in `credentials.yaml`.
+
+Only keys the OCP Virt provider reads are kept (`server`, `namespace`, `storage_class`, `network`, `root_disk_size`, `profile`, `image_name`, `secure_boot`, `datasources`, `ces_ip_start` / `ces_ip_pool`, `access_modes`). Unused fields (e.g. Multus `subnet` CIDR) are omitted.
+
+| Field | Required | Meaning |
+|-------|----------|---------|
+| `extends` | no | Base profile name to merge (e.g. `rdu3_defaults`) |
+| `server` | yes | OpenShift API URL (e.g. `https://10.5.229.33:6443`) |
+| `namespace` | yes | Runtime namespace for VMs and DataVolumes |
+| `storage_class` | yes | StorageClass for root and data DataVolumes |
+| `network` | yes | Multus NAD name, or `default` for pod networking |
+| `root_disk_size` | no | Root disk size (default `80Gi`) |
+| `profile` | no | Default `VirtualMachineClusterInstancetype` (default `o1.large`) |
+| `image_name` | no | CDI image, often `datasource://rhel96` |
+| `datasources` | recommended | Map short aliases to full `datasource://ns/name` URLs |
+| `ces_ip_start` | yes* | First CES address on the Multus subnet (sequential) |
+| `ces_ip_pool` | yes* | Explicit list of CES addresses (alternative to `ces_ip_start`) |
+| `secure_boot` | no | EFI Secure Boot (default `false`) |
+| `access_modes` | no | PVC access modes (default `ReadWriteOnce`) |
+
+\* One of `ces_ip_start` or `ces_ip_pool` is required on the **resolved** profile (base alone is not selectable).
+
+Selectable tenants: `rdu3_ceph_core`, `rdu3_ceph_ci`, `rdu3_ceph_jenkins`. Select with `credentials.yaml` → `ocpvirt.namespace`, CLI `--ocpvirt-namespace`, or context `infra_profile`.
+
 ## ces
 
 A named profile may be empty. Protocols and `address_count` come from the deployment context.
@@ -67,6 +98,12 @@ accounts:
       api_key: "<ibm-cloud-api-key>"
       cos_hmac_access_key_id: "<optional-cos-hmac-access-key>"
       cos_hmac_secret_access_key: "<optional-cos-hmac-secret-key>"
+
+# Required for infra: ocpvirt. No IBM api_key needed.
+ocpvirt:
+  token: "<openshift-sa-bearer-token>"
+  ssl_ca_cert: "~/ocpvirt-ca.crt"
+  namespace: "<ocpvirt-profile>"
 
 scale_installer:
   nfs_server: "<nfs-server>:/export/storage-scale"

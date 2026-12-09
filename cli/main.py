@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cli.args import Args, parse_args
 from framework.context.errors import ContextError
-from framework.context.loader import ROOT, load_env_context, load_ibm_runtime
+from framework.context.loader import ROOT, load_env_context, load_ibm_runtime, load_ocpvirt_runtime
 from framework.platforms.scale.deployer import deploy_environment, teardown_environment
 from helpers.logging_setup import configure_logging
 
@@ -37,6 +37,7 @@ def _deploy(args: Args) -> int:
             configuration=args.configuration or None,
             credentials=args.credentials or None,
             scale_profile=args.scale_profile,
+            ocpvirt_namespace=args.ocpvirt_namespace,
             installer_export=args.installer_export,
             installer_filename=args.installer_filename,
             installer_source=args.installer_source,
@@ -77,22 +78,55 @@ def _deploy(args: Args) -> int:
 def _teardown(args: Args) -> int:
     logger = logging.getLogger("ceph-zypper")
     try:
-        ibm, os_cfg, api_key = load_ibm_runtime(
-            configuration=args.configuration or None,
-            credentials=args.credentials or None,
-        )
-        teardown_environment(
-            args.env_name,
-            level=args.level,
-            dry_run=args.dry_run,
-            ibm=ibm,
-            os_cfg=os_cfg,
-            api_key=api_key,
-        )
+        infra = args.infra
+        infra_profile = args.infra_profile
+        if args.ocpvirt_namespace:
+            infra = "ocpvirt"
+            infra_profile = args.ocpvirt_namespace
+        if args.context:
+            env = load_env_context(
+                args.context,
+                env_name=args.env_name,
+                configuration=args.configuration or None,
+                credentials=args.credentials or None,
+                ocpvirt_namespace=args.ocpvirt_namespace,
+            )
+            cluster = next(iter(env.clusters.values()))
+            infra = cluster.infra
+            infra_profile = cluster.infra_profile
+        if infra == "ocpvirt":
+            ocp, auth = load_ocpvirt_runtime(
+                configuration=args.configuration or None,
+                credentials=args.credentials or None,
+                infra_profile=infra_profile,
+            )
+            teardown_environment(
+                args.env_name,
+                level=args.level,
+                dry_run=args.dry_run,
+                infra="ocpvirt",
+                ocpvirt=ocp,
+                ocpvirt_auth=auth,
+            )
+        else:
+            ibm, os_cfg, api_key = load_ibm_runtime(
+                configuration=args.configuration or None,
+                credentials=args.credentials or None,
+                infra_profile=infra_profile or "qe_eu_scale",
+            )
+            teardown_environment(
+                args.env_name,
+                level=args.level,
+                dry_run=args.dry_run,
+                infra="ibm_cloud",
+                ibm=ibm,
+                os_cfg=os_cfg,
+                api_key=api_key,
+            )
     except (ContextError, ValueError, RuntimeError, TimeoutError, OSError) as exc:
         logger.error("%s", exc)
         return 2
-    except Exception as exc:  # noqa: BLE001 — IBM SDK ApiException and similar
+    except Exception as exc:  # noqa: BLE001 — cloud SDK ApiException and similar
         logger.error("%s", exc)
         if args.verbose:
             logger.debug("Teardown traceback", exc_info=True)

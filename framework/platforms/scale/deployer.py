@@ -15,6 +15,8 @@ from library.ibmcloud.fake import FakeCloudProvider
 from library.ibmcloud.provider import CloudProvider
 from library.ibmcloud.ssh_keys import ibm_ssh_key_names
 from library.ibmcloud.vpc_api import IbmVpcProvider
+from library.ocpvirt.api import OcpVirtProvider
+from library.ocpvirt.credentials import load_public_key_lines
 from workflows.infra.ibm_cloud.provision import apply_endpoints, provision_cluster
 from workflows.infra.ibm_cloud.teardown import teardown_infra
 from workflows.scale.bootstrap import prepare_nodes, stage_installer
@@ -36,10 +38,11 @@ def deploy_environment(
     ssh_private_key: str = "",
     ssh_public_keys: list[str] | None = None,
 ) -> Path:
-    """Provision VSIs, install Scale, run the toolkit, and write run.yaml.
+    """Provision nodes, install Scale, run the toolkit, and write run.yaml.
 
-    Default continues an env: matching VSI/IP names are reused. ``fresh=True``
+    Default continues an env: matching node/IP names are reused. ``fresh=True``
     deletes resources named ``{env}-*`` first, then creates everything new.
+    Supports ``infra: ibm_cloud`` (VPC VSIs) and ``infra: ocpvirt`` (KubeVirt VMs).
     """
     if len(env.clusters) != 1:
         raise ValueError("v1 deploy supports exactly one cluster per context")
@@ -47,9 +50,11 @@ def deploy_environment(
     spec = env.clusters[cluster_id]
     if dry_run:
         spec.installer = _stub_installer(spec.installer)
-    cloud_provider = provider or _default_provider(spec, dry_run=dry_run)
+    cloud_provider = provider or _default_provider(
+        spec, dry_run=dry_run, ssh_public_keys=ssh_public_keys
+    )
     key = ssh_private_key or str(spec.resolved.get("ssh_private_key") or "")
-    # Fail before any IBM Cloud create if configured local .pub paths are missing.
+    # Fail before any cloud create if configured local .pub paths are missing.
     operator_keys = _precheck_operator_ssh_keys(spec, key, ssh_public_keys)
     ssh = runner or _default_runner(key, dry_run=dry_run)
 
@@ -111,21 +116,29 @@ def teardown_environment(
     level: str,
     provider: CloudProvider | None = None,
     dry_run: bool = False,
+    infra: str = "ibm_cloud",
     ibm: dict | None = None,
     os_cfg: dict | None = None,
     api_key: str = "",
+    ocpvirt: dict | None = None,
+    ocpvirt_auth: dict | None = None,
 ) -> None:
-    """Tear down by level. `all` deletes IBM resources named with the env prefix."""
+    """Tear down by level. `all` deletes cloud resources named with the env prefix."""
     if level in {"ces", "scale"}:
         logger.warning(
             "Level %s requires a live Scale cluster; only logging for now. "
-            "Use --level all to delete IBM Cloud resources.",
+            "Use --level all to delete cloud resources.",
             level,
         )
         return
-    cloud = provider or (
-        FakeCloudProvider() if dry_run else IbmVpcProvider(ibm or {}, os_cfg or {}, api_key)
-    )
+    if provider is not None:
+        cloud = provider
+    elif dry_run:
+        cloud = FakeCloudProvider()
+    elif infra == "ocpvirt":
+        cloud = _ocpvirt_provider(ocpvirt or {}, ocpvirt_auth or {}, ssh_public_keys=None)
+    else:
+        cloud = IbmVpcProvider(ibm or {}, os_cfg or {}, api_key)
     teardown_infra(env_name, cloud)
 
 
@@ -154,17 +167,23 @@ def _precheck_operator_ssh_keys(
     configured = _configured_operator_key_paths(spec, ssh_public_keys)
     lines = precheck_public_keys(configured=configured, private_key=ssh_private_key)
     if not lines:
-        ibm = spec.resolved.get("ibm_cloud")
-        key_names = "ci-user-rsa-fips"
-        if isinstance(ibm, dict):
-            try:
-                key_names = ", ".join(ibm_ssh_key_names(ibm))
-            except ValueError:
-                key_names = str(ibm.get("ssh_key_name") or key_names)
-        logger.info(
-            "No local SSH public keys configured; VSIs keep only IBM Cloud keys: %s",
-            key_names,
-        )
+        if spec.infra == "ocpvirt":
+            logger.info(
+                "No local SSH public keys configured; ocpvirt cloud-init uses password "
+                "auth (root/passwd) until keys are injected"
+            )
+        else:
+            ibm = spec.resolved.get("ibm_cloud")
+            key_names = "ci-user-rsa-fips"
+            if isinstance(ibm, dict):
+                try:
+                    key_names = ", ".join(ibm_ssh_key_names(ibm))
+                except ValueError:
+                    key_names = str(ibm.get("ssh_key_name") or key_names)
+            logger.info(
+                "No local SSH public keys configured; VSIs keep only IBM Cloud keys: %s",
+                key_names,
+            )
     return lines
 
 
@@ -174,9 +193,26 @@ def _stub_installer(package):
     return replace(package, location=location, filename=filename)
 
 
-def _default_provider(spec: ClusterSpec, *, dry_run: bool) -> CloudProvider:
+def _default_provider(
+    spec: ClusterSpec,
+    *,
+    dry_run: bool,
+    ssh_public_keys: list[str] | None = None,
+) -> CloudProvider:
     if dry_run:
         return FakeCloudProvider()
+    if spec.infra == "ocpvirt":
+        ocp = spec.resolved.get("ocpvirt")
+        if not isinstance(ocp, dict):
+            raise ValueError("resolved ocpvirt profile is required")
+        auth = {
+            "token": str(spec.resolved.get("ocpvirt_token") or ""),
+            "ssl_ca_cert": str(spec.resolved.get("ocpvirt_ssl_ca_cert") or ""),
+            "certificate_authority_data": str(
+                spec.resolved.get("ocpvirt_certificate_authority_data") or ""
+            ),
+        }
+        return _ocpvirt_provider(ocp, auth, ssh_public_keys=ssh_public_keys, spec=spec)
     ibm = spec.resolved.get("ibm_cloud")
     os_cfg = spec.resolved.get("os")
     if not isinstance(ibm, dict) or not isinstance(os_cfg, dict):
@@ -188,6 +224,36 @@ def _default_provider(spec: ClusterSpec, *, dry_run: bool) -> CloudProvider:
             "into configs/credentials.yaml"
         )
     return IbmVpcProvider(ibm, os_cfg, api_key)
+
+
+def _ocpvirt_provider(
+    ocp: dict,
+    auth: dict,
+    *,
+    ssh_public_keys: list[str] | None,
+    spec: ClusterSpec | None = None,
+) -> OcpVirtProvider:
+    token = str(auth.get("token") or "")
+    if not token:
+        raise ValueError(
+            "ocpvirt token missing; set ocpvirt.token or "
+            "globals.ocpvirt-credentials.token in configs/credentials.yaml"
+        )
+    key_paths: list[str] = []
+    if spec is not None:
+        raw = spec.resolved.get("ssh_authorized_keys") or []
+        if isinstance(raw, list):
+            key_paths.extend(str(item) for item in raw if str(item).strip())
+    for path in ssh_public_keys or []:
+        if path and path not in key_paths:
+            key_paths.append(path)
+    return OcpVirtProvider(
+        ocp,
+        token=token,
+        ssh_authorized_keys=load_public_key_lines(key_paths),
+        ssl_ca_cert=str(auth.get("ssl_ca_cert") or ""),
+        certificate_authority_data=str(auth.get("certificate_authority_data") or ""),
+    )
 
 
 def _default_runner(ssh_private_key: str, *, dry_run: bool) -> CommandRunner:

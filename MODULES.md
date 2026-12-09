@@ -24,8 +24,9 @@
 |------|----------|
 | New documented `spectrumscale` or `mm*` verb | `library/scale/` plus a unit test for the argv |
 | New install step | `workflows/scale/` taking a `ClusterSpec` |
-| New profile | `configs/configuration.yaml` and `configs/README.md` |
+| New profile | `configs/configuration.yaml` / `configs/infra.yaml` (OCP Virt) and `configs/README.md` |
 | New environment | `deployments/infra/scale/*.yaml` and `deployments/README.md` |
+| OCP Virt / KubeVirt cloud | `library/ocpvirt/` + shared defaults in `configs/infra.yaml`, tenants in `configuration.yaml` |
 | Live test | `tests/sanity/` or `tests/protocols/` |
 | Fixture | `framework/fixtures/` |
 
@@ -40,7 +41,7 @@ work/context/{env-name}/
 └── artifacts/
 ```
 
-`ceph-zypper deploy` writes `run.yaml` after provision and toolkit. `ceph-zypper teardown --level all` deletes IBM resources by env name prefix.
+`ceph-zypper deploy` writes `run.yaml` after provision and toolkit. `ceph-zypper teardown --level all` deletes cloud resources by env name prefix (IBM VPC or OCP Virt VMs, selected via `--context` or `--infra`).
 
 ## Docs with every change
 

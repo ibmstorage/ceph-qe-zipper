@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ceph-qe-zypper"
 version = "0.1.0"
-description = "Deploy IBM Storage Scale on IBM Cloud and test CES protocols"
+description = "Deploy IBM Storage Scale on IBM Cloud or OCP Virtualization and test CES protocols"
 requires-python = ">=3.12"
 dependencies = [
     "pyyaml>=6.0,<7.0",
@@ -15,6 +15,7 @@ dependencies = [
     "ibm-cloud-sdk-core>=3.20.0,<4.0.0",
     "ibm-platform-services>=0.59.0,<1.0.0",
     "boto3>=1.34.0,<2.0.0",
+    "kubernetes>=37.0.3,<40.0.0",
 ]
 
 [project.optional-dependencies]

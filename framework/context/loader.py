@@ -20,12 +20,14 @@ from framework.context.models import (
     VolumeSpec,
 )
 from library.ibmcloud.ssh_keys import ibm_ssh_key_names
+from library.ocpvirt.credentials import ocpvirt_auth, resolve_ocpvirt_namespace
 from library.os.releases import subscription_repos_for_os
 from library.os.subscription import RhsmSpec
 
 ROOT = Path(__file__).resolve().parents[2]
 
 _IBM_KEYS = ("region", "vpc_name", "subnet_name", "security_group", "zone")
+_OCPVIRT_KEYS = ("server", "namespace", "storage_class", "network")
 _OS_KEYS = ("family", "package_manager", "major", "image_name")
 _SCALE_KEYS = (
     "version",
@@ -35,10 +37,39 @@ _SCALE_KEYS = (
     "mount",
 )
 _INSTALLER_SOURCES = ("nfs", "http", "local")
+_SUPPORTED_INFRA = ("ibm_cloud", "ocpvirt")
 
 
 def configuration_path(path: str | Path | None = None) -> Path:
     return Path(path) if path else ROOT / "configs" / "configuration.yaml"
+
+
+def infra_path(configuration: str | Path | None = None) -> Path:
+    """Sibling ``infra.yaml`` next to the active configuration file."""
+    return configuration_path(configuration).with_name("infra.yaml")
+
+
+def load_profiles(configuration: str | Path | None = None) -> dict[str, Any]:
+    """
+    Load ``configuration.yaml`` and merge sibling ``infra.yaml`` (if present).
+
+    Infra wins on key conflicts within a section (e.g. ``ocpvirt`` tenants).
+    """
+    config_file = configuration_path(configuration)
+    profiles = _read_yaml(config_file)
+    infra_file = infra_path(config_file)
+    if not infra_file.is_file():
+        return profiles
+    infra = _read_yaml(infra_file)
+    for section, block in infra.items():
+        if not isinstance(block, dict):
+            continue
+        existing = profiles.get(section)
+        if not isinstance(existing, dict):
+            profiles[section] = dict(block)
+        else:
+            profiles[section] = _deep_merge_maps(existing, block)
+    return profiles
 
 
 def load_env_context(
@@ -48,6 +79,7 @@ def load_env_context(
     configuration: str | Path | None = None,
     credentials: str | Path | None = None,
     scale_profile: str = "",
+    ocpvirt_namespace: str = "",
     installer_export: str = "",
     installer_filename: str = "",
     installer_source: str = "",
@@ -55,7 +87,7 @@ def load_env_context(
     """Merge context YAML with profiles. Missing credentials do not fail a release profile."""
     context_path = Path(context_file)
     raw_context = _read_yaml(context_path)
-    profiles = _read_yaml(configuration_path(configuration))
+    profiles = load_profiles(configuration)
     secrets = _load_credentials(credentials)
     body = _mapping(raw_context.get("context"), "context")
     clusters_raw = _mapping(body.get("clusters"), "context.clusters")
@@ -63,6 +95,7 @@ def load_env_context(
     if not isinstance(clients_raw, dict):
         raise ContextError("context.clients must be a mapping")
 
+    resolved_ns = resolve_ocpvirt_namespace(ocpvirt_namespace, secrets)
     clusters: dict[str, ClusterSpec] = {}
     for cluster_id, raw in clusters_raw.items():
         clusters[str(cluster_id)] = _cluster(
@@ -71,6 +104,7 @@ def load_env_context(
             profiles,
             secrets,
             scale_profile_override=scale_profile,
+            ocpvirt_namespace=resolved_ns,
             installer_export=installer_export,
             installer_filename=installer_filename,
             installer_source=installer_source,
@@ -108,18 +142,35 @@ def _cluster(
     secrets: dict[str, Any],
     *,
     scale_profile_override: str = "",
+    ocpvirt_namespace: str = "",
     installer_export: str = "",
     installer_filename: str = "",
     installer_source: str = "",
 ) -> ClusterSpec:
-    infra_profile = _required_str(raw, "infra_profile", cluster_id)
     os_profile = _required_str(raw, "os_profile", cluster_id)
     scale_profile = scale_profile_override or _required_str(raw, "scale_profile", cluster_id)
-    ibm = _profile(profiles, "ibm_cloud", infra_profile, _IBM_KEYS)
-    try:
-        ibm_ssh_key_names(ibm)
-    except ValueError as exc:
-        raise ContextError(f"{infra_profile}: {exc}") from exc
+    infra = str(raw.get("infra") or "ibm_cloud")
+    if infra not in _SUPPORTED_INFRA:
+        raise ContextError(f"{cluster_id}: infra must be one of {_SUPPORTED_INFRA}, got {infra!r}")
+    if ocpvirt_namespace:
+        if infra != "ocpvirt":
+            raise ContextError(
+                f"{cluster_id}: --ocpvirt-namespace requires infra: ocpvirt, got {infra!r}"
+            )
+        infra_profile = ocpvirt_namespace
+    else:
+        infra_profile = _required_str(raw, "infra_profile", cluster_id)
+    ibm: dict[str, Any] = {}
+    ocpvirt: dict[str, Any] = {}
+    if infra == "ibm_cloud":
+        ibm = _profile(profiles, "ibm_cloud", infra_profile, _IBM_KEYS)
+        try:
+            ibm_ssh_key_names(ibm)
+        except ValueError as exc:
+            raise ContextError(f"{infra_profile}: {exc}") from exc
+    else:
+        ocpvirt = _profile(profiles, "ocpvirt", infra_profile, _OCPVIRT_KEYS)
+        _validate_ocpvirt_ces(ocpvirt, infra_profile)
     os_cfg = _profile(profiles, "os", os_profile, _OS_KEYS)
     scale = _profile(profiles, "scale", scale_profile, _SCALE_KEYS)
     if scale["installer_source"] not in _INSTALLER_SOURCES:
@@ -144,7 +195,6 @@ def _cluster(
     nodes = tuple(
         _node(item, cluster_id) for item in _list(raw.get("nodes"), f"{cluster_id}.nodes")
     )
-    infra = str(raw.get("infra") or "ibm_cloud")
     filesystem = FilesystemSpec(
         name=str(filesystem_raw.get("name") or scale["volume_name"]),
         mount=str(filesystem_raw.get("mount") or scale["mount"]),
@@ -162,6 +212,10 @@ def _cluster(
         address_count=address_count,
         profile=ces_profile_name,
     )
+    ocp_auth = ocpvirt_auth(secrets) if infra == "ocpvirt" else {}
+    ssh_private = _ssh_private_key(secrets)
+    if infra == "ocpvirt" and ocp_auth.get("private_key_path") and not ssh_private:
+        ssh_private = ocp_auth["private_key_path"]
     return ClusterSpec(
         cluster_id=cluster_id,
         nodes=nodes,
@@ -177,11 +231,15 @@ def _cluster(
         infra=infra,
         resolved={
             "ibm_cloud": ibm,
+            "ocpvirt": ocpvirt,
             "os": os_cfg,
             "scale": scale,
             "credentials": bool(secrets),
-            "api_key": _ibm_api_key(secrets, ibm),
-            "ssh_private_key": _ssh_private_key(secrets),
+            "api_key": _ibm_api_key(secrets, ibm) if ibm else "",
+            "ocpvirt_token": ocp_auth.get("token", ""),
+            "ocpvirt_ssl_ca_cert": ocp_auth.get("ssl_ca_cert", ""),
+            "ocpvirt_certificate_authority_data": ocp_auth.get("certificate_authority_data", ""),
+            "ssh_private_key": ssh_private,
             "ssh_authorized_keys": _ssh_authorized_keys(secrets),
             "rhsm": _resolve_rhsm(os_cfg, os_profile, secrets),
         },
@@ -259,13 +317,69 @@ def _profile(
     required: tuple[str, ...],
 ) -> dict[str, Any]:
     block = _mapping(profiles.get(section), f"profiles.{section}")
-    if name not in block:
-        raise ContextError(f"unknown {section} profile {name!r}")
-    selected = _mapping(block[name], f"{section}.{name}")
+    selected = _resolve_profile(block, section, name)
     missing = [key for key in required if key not in selected]
     if missing:
         raise ContextError(f"{section}.{name} missing keys: {', '.join(missing)}")
     return selected
+
+
+def _resolve_profile(
+    block: dict[str, Any],
+    section: str,
+    name: str,
+    *,
+    _stack: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """
+    Load ``section.name``, optionally merging ``extends: <base>``.
+
+    Nested mappings (e.g. ``datasources``) are deep-merged. After merge, string
+    values may use ``{namespace}`` (filled from the resolved ``namespace``).
+    """
+    if name not in block:
+        raise ContextError(f"unknown {section} profile {name!r}")
+    if name in _stack:
+        cycle = " -> ".join((*_stack, name))
+        raise ContextError(f"{section} profile extends cycle: {cycle}")
+    selected = dict(_mapping(block[name], f"{section}.{name}"))
+    parent_name = selected.pop("extends", None)
+    if parent_name is not None:
+        parent = _resolve_profile(
+            block,
+            section,
+            str(parent_name),
+            _stack=(*_stack, name),
+        )
+        selected = _deep_merge_maps(parent, selected)
+    return _expand_profile_placeholders(selected)
+
+
+def _deep_merge_maps(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in overlay.items():
+        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = _deep_merge_maps(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _expand_profile_placeholders(profile: dict[str, Any]) -> dict[str, Any]:
+    namespace = str(profile.get("namespace") or "")
+    if not namespace:
+        return profile
+
+    def _expand(value: object) -> object:
+        if isinstance(value, str):
+            return value.replace("{namespace}", namespace)
+        if isinstance(value, dict):
+            return {str(k): _expand(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_expand(item) for item in value]
+        return value
+
+    return {str(k): _expand(v) for k, v in profile.items()}
 
 
 def load_ibm_runtime(
@@ -276,11 +390,41 @@ def load_ibm_runtime(
     os_profile: str = "rhel9-default",
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Return (ibm_cloud, os, api_key) for teardown without a full context load."""
-    profiles = _read_yaml(configuration_path(configuration))
+    profiles = load_profiles(configuration)
     secrets = _load_credentials(credentials)
     ibm = _profile(profiles, "ibm_cloud", infra_profile, _IBM_KEYS)
     os_cfg = _profile(profiles, "os", os_profile, _OS_KEYS)
     return ibm, os_cfg, _ibm_api_key(secrets, ibm)
+
+
+def load_ocpvirt_runtime(
+    *,
+    configuration: str | Path | None = None,
+    credentials: str | Path | None = None,
+    infra_profile: str = "",
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Return (ocpvirt profile, auth dict) for teardown without a full context load."""
+    profiles = load_profiles(configuration)
+    secrets = _load_credentials(credentials)
+    profile = resolve_ocpvirt_namespace(infra_profile, secrets)
+    if not profile:
+        raise ContextError(
+            "ocpvirt profile required: --ocpvirt-namespace, credentials "
+            "ocpvirt.namespace, or context infra_profile"
+        )
+    ocp = _profile(profiles, "ocpvirt", profile, _OCPVIRT_KEYS)
+    return ocp, ocpvirt_auth(secrets)
+
+
+def _validate_ocpvirt_ces(ocpvirt: dict[str, Any], infra_profile: str) -> None:
+    pool = ocpvirt.get("ces_ip_pool")
+    start = ocpvirt.get("ces_ip_start")
+    if pool is None and not start:
+        raise ContextError(
+            f"ocpvirt.{infra_profile}: set ces_ip_pool or ces_ip_start for CES addresses"
+        )
+    if pool is not None and not isinstance(pool, list):
+        raise ContextError(f"ocpvirt.{infra_profile}: ces_ip_pool must be a list")
 
 
 def _load_credentials(path: str | Path | None) -> dict[str, Any]:
@@ -367,6 +511,8 @@ def _resolve_rhsm(
         password=str(creds_map.get("password") or ""),
         repos=repos,
         auto_attach=bool(block.get("auto_attach", True)),
+        serverurl=str(creds_map.get("serverurl") or block.get("serverurl") or ""),
+        baseurl=str(creds_map.get("baseurl") or block.get("baseurl") or ""),
     )
 
 

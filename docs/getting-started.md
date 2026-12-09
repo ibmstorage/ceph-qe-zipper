@@ -12,16 +12,22 @@ source .venv/bin/activate
 make install
 ```
 
-That installs the package in editable mode with runtime dependencies only (PyYAML, pytest, paramiko, boto3/botocore, IBM VPC SDKs) and puts `ceph-zypper` on `PATH`. Re-run `make install` after pulling CES S3 changes so boto3 is present for `run-tests`.
+That installs the package in editable mode with runtime dependencies only (PyYAML, pytest, paramiko, boto3/botocore, IBM VPC SDKs, kubernetes for OCP Virt) and puts `ceph-zypper` on `PATH`. Re-run `make install` after pulling CES S3 or ocpvirt changes.
 
 Then:
 
 1. Copy [`configs/credentials.yaml.example`](../configs/credentials.yaml.example) to `configs/credentials.yaml` (gitignored).
-2. Set `accounts.ibm_qe.ibmcloud.api_key`.
-3. Set `ssh_private_key` to a private key that matches **at least one** IBM Cloud key in `configuration.yaml` `ssh_key_names` (lab default: `ci-user-rsa-fips`). Those IBM Cloud keys are attached at VSI create.
-4. Set `ssh_authorized_keys` to local `.pub` files to append after create (laptop keys not in IBM Cloud). Missing paths fail **before** any cloud create.
-5. For RHEL BYOL images (empty yum repos), set `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`). The OS profile `subscription.enabled: true` registers each Scale node with `subscription-manager` and enables repos from `configs/os/rhel-<major>.yaml` before `dnf`.
-6. Point deploy at a local Scale installer file or folder (`--installer-export`), or set `scale_installer` in credentials.
+2. Fill secrets for the infra you use:
+
+   | Infra | Required in `credentials.yaml` |
+   |-------|--------------------------------|
+   | IBM Cloud | `accounts.ibm_qe.ibmcloud.api_key`; `ssh_private_key` matching a VPC key in `ssh_key_names` (lab default: `ci-user-rsa-fips`) |
+   | OCP Virt | `ocpvirt.token`; CA (`ssl_ca_cert` or `certificate_authority_data`); `ssh_private_key` + `ssh_authorized_keys`; `rhel_subscription`. No IBM `api_key`. |
+
+   OCP deploy must run from a host that reaches the OpenShift API and Multus guest IPs (typically the jump VM). Context: `deployments/infra/scale/scale-ocpvirt-ces.yaml`.
+3. Set `ssh_authorized_keys` to local `.pub` files (injected after create; also baked into ocpvirt cloud-init). Missing paths fail **before** any cloud create.
+4. Set `rhel_subscription` (`username` + `password`, or `org_id` + `activation_key`) for IBM BYOL (`rhel9-default`) and OCP Virt (`rhel9-ocpvirt` / `rhel10-ocpvirt`) — both lab images need RHSM before `dnf`.
+5. Point deploy at a local Scale installer file or folder (`--installer-export`), or set `scale_installer` in credentials.
 
 ```bash
 ceph-zypper deploy \
@@ -35,9 +41,21 @@ ceph-zypper run-tests \
   -m sanity
 
 ceph-zypper teardown --env-name my-run --level all
+
+# OCP Virtualization (from the jump host)
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ocpvirt-ces.yaml \
+  --env-name my-ocp-scale \
+  --installer-export /path/to/Storage_Scale_Advanced-6.0.1.2-x86_64-Linux-install \
+  --ssh-public-key ~/.ssh/id_ed25519.pub
+
+ceph-zypper teardown \
+  --context deployments/infra/scale/scale-ocpvirt-ces.yaml \
+  --env-name my-ocp-scale \
+  --level all
 ```
 
-Dry-run (no IBM Cloud or SSH):
+Dry-run (no cloud or SSH):
 
 ```bash
 ceph-zypper deploy \
@@ -79,7 +97,7 @@ ceph-zypper deploy \
   --log-file work/context/my-run/deploy.log
 ```
 
-Lab VPC names and the RHEL image live in [`configs/configuration.yaml`](../configs/configuration.yaml). Local secrets and key paths live only in `credentials.yaml`.
+Lab VPC / OS / Scale / OCP Virt tenants live in [`configs/configuration.yaml`](../configs/configuration.yaml); shared OCP Virt defaults in [`configs/infra.yaml`](../configs/infra.yaml). Local secrets and key paths live only in `credentials.yaml`.
 
 ## Developer — change the code and pass the gate
 

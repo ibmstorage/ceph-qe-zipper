@@ -121,8 +121,10 @@ def _validate_client(client: object) -> None:
 
     if not isinstance(client, ClientSpec):
         raise ContextError("client entry is not a ClientSpec")
-    if client.infra != "ibm_cloud":
-        raise ContextError(f"{client.client_id}: infra must be ibm_cloud")
+    if client.infra not in {"ibm_cloud", "ocpvirt"}:
+        raise ContextError(
+            f"{client.client_id}: infra must be ibm_cloud or ocpvirt, got {client.infra!r}"
+        )
     if client.count < 1:
         raise ContextError(f"{client.client_id}: count must be >= 1")
     if client.access not in CLIENT_ACCESS:

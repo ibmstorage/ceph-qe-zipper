@@ -64,6 +64,8 @@ def _rhsm_from_spec(spec: ClusterSpec) -> RhsmSpec | None:
         password=str(raw.get("password") or ""),
         repos=tuple(str(item) for item in (raw.get("repos") or ())),
         auto_attach=bool(raw.get("auto_attach", True)),
+        serverurl=str(raw.get("serverurl") or ""),
+        baseurl=str(raw.get("baseurl") or ""),
     )
 
 

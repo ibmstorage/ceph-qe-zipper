@@ -1,0 +1,18 @@
+# Shared OCP Virt defaults. Tenants in configuration.yaml use extends: rdu3_defaults.
+
+ocpvirt:
+  rdu3_defaults:
+    server: https://10.5.229.33:6443
+    storage_class: rh-restricted-nfs
+    network: ceph-public
+    root_disk_size: 80Gi
+    profile: o1.large
+    image_name: datasource://rhel96
+    secure_boot: false
+    datasources:
+      rhel8: datasource://{namespace}/rhel810-iso
+      rhel9: datasource://openshift-virtualization-os-images/rhel9
+      rhel10: datasource://openshift-virtualization-os-images/rhel10
+      rocky10: datasource://{namespace}/rocky10-iso
+      rhel94: datasource://{namespace}/rhel94-iso
+      rhel96: datasource://{namespace}/rhel96-iso

@@ -62,6 +62,23 @@ def test_register_argv_username_password() -> None:
     ]
 
 
+def test_register_argv_stage_serverurl() -> None:
+    spec = RhsmSpec(
+        enabled=True,
+        username="rhsm-user@example.com",
+        password="secret",
+        repos=DEFAULT_RHEL9_REPOS,
+        auto_attach=True,
+        serverurl="subscription.rhn.stage.redhat.com",
+        baseurl="http://cdn.stage.redhat.com",
+    )
+    argv = register_argv(spec)
+    assert "--serverurl" in argv
+    assert "subscription.rhn.stage.redhat.com" in argv
+    assert "--baseurl" in argv
+    assert "http://cdn.stage.redhat.com" in argv
+
+
 def test_enable_repos_argv() -> None:
     assert enable_repos_argv(("rhel-9-for-x86_64-baseos-rpms",)) == [
         "subscription-manager",

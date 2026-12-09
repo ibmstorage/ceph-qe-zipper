@@ -40,17 +40,25 @@ os:
     subscription:
       enabled: true
       auto_attach: true
-  # Example for a future RHEL 10 image (uncomment and set image_name when available):
-  # rhel10-default:
-  #   family: rhel
-  #   package_manager: dnf
-  #   major: 10
-  #   image_name: rhel-10-server-amd64-kvm
-  #   image_resource_group: qe
-  #   image_region: eu-de
-  #   subscription:
-  #     enabled: true
-  #     auto_attach: true
+  # OCP Virt CDI (lab rhel96) + RHSM
+  rhel9-ocpvirt:
+    family: rhel
+    package_manager: dnf
+    major: 9
+    minor: 6
+    image_name: datasource://rhel96
+    subscription:
+      enabled: true
+      auto_attach: true
+  rhel10-ocpvirt:
+    family: rhel
+    package_manager: dnf
+    major: 10
+    minor: 0
+    image_name: datasource://rhel10
+    subscription:
+      enabled: true
+      auto_attach: true
 
 scale:
   scale-6.0-toolkit:
@@ -73,6 +81,21 @@ scale:
     cluster_name_suffix: _cluster
     volume_name: scale_volume
     mount: /ibm/scale_volume
+
+# OCP Virt tenants (shared defaults: configs/infra.yaml rdu3_defaults).
+ocpvirt:
+  rdu3_ceph_core:
+    extends: rdu3_defaults
+    namespace: ceph-core--runtime-int
+    ces_ip_start: 192.168.0.210
+  rdu3_ceph_ci:
+    extends: rdu3_defaults
+    namespace: ceph-ci--runtime-int
+    ces_ip_start: 192.168.0.213
+  rdu3_ceph_jenkins:
+    extends: rdu3_defaults
+    namespace: ceph-jenkins--runtime-int
+    ces_ip_start: 192.168.0.216
 
 ces:
   ces-default: {}

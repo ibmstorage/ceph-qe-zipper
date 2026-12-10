@@ -76,12 +76,14 @@ Only keys the OCP Virt provider reads are kept (`server`, `namespace`, `storage_
 | `profile` | no | Default `VirtualMachineClusterInstancetype` (default `o1.large`) |
 | `image_name` | no | CDI image, often `datasource://rhel96` |
 | `datasources` | recommended | Map short aliases to full `datasource://ns/name` URLs |
-| `ces_ip_start` | yes* | First CES address on the Multus subnet (sequential) |
-| `ces_ip_pool` | yes* | Explicit list of CES addresses (alternative to `ces_ip_start`) |
+| `ces_ip_start` | yes* | First CES/VIP address on the Multus subnet (sequential) |
+| `ces_ip_pool` | yes* | Explicit CES/VIP list (preferred for fixed lab ranges) |
 | `secure_boot` | no | EFI Secure Boot (default `false`) |
 | `access_modes` | no | PVC access modes (default `ReadWriteOnce`) |
 
 \* One of `ces_ip_start` or `ces_ip_pool` is required on the **resolved** profile (base alone is not selectable).
+
+`rdu3_ceph_core` sets `ces_ip_pool` (three CES/VIP addresses for `address_count: 3`) on Multus NAD `ceph-public`; other shipped tenants use `ces_ip_start`. These are Scale CES service IPs (pinned per protocol node); cloud floating-IP / LB VIP is not automated.
 
 Selectable tenants: `rdu3_ceph_core`, `rdu3_ceph_ci`, `rdu3_ceph_jenkins`. Select with `credentials.yaml` → `ocpvirt.namespace`, CLI `--ocpvirt-namespace`, or context `infra_profile`.
 

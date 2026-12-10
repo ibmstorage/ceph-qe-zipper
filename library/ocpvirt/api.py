@@ -410,7 +410,7 @@ class OcpVirtProvider:
         if not start:
             raise ValueError(
                 "ocpvirt profile needs ces_ip_pool (list) or ces_ip_start "
-                "(e.g. 192.168.0.210) for CES addresses"
+                "(e.g. 192.168.0.210) for CES/VIP addresses"
             )
         base = ipaddress.ip_address(start)
         address = str(base + self._ces_seq)

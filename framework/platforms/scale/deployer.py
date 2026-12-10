@@ -23,6 +23,7 @@ from workflows.scale.bootstrap import prepare_nodes, stage_installer
 from workflows.scale.gpfs_client import join_gpfs_clients
 from workflows.scale.hosts import ces_host_lines, ensure_host_lines
 from workflows.scale.toolkit import execute_toolkit
+from workflows.zipper.bringup import bringup_zipper_on_gpfs_client
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +106,47 @@ def deploy_environment(
         protocols=spec.ces.protocols,
         filesystem_mount=spec.filesystem.mount,
         s3=s3_meta if isinstance(s3_meta, dict) else None,
+        node_roles={node.id: tuple(str(role) for role in node.roles) for node in spec.nodes},
     )
     logger.info("Wrote run manifest %s", manifest)
+    _maybe_bringup_zipper(
+        env,
+        work_dir=work_dir,
+        runner=ssh,
+        dry_run=dry_run,
+        has_gpfs_client=any(c.access == "gpfs" for c in env.clients.values()),
+    )
     return manifest
+
+
+def _maybe_bringup_zipper(
+    env: EnvContext,
+    *,
+    work_dir: Path,
+    runner: CommandRunner,
+    dry_run: bool,
+    has_gpfs_client: bool,
+) -> None:
+    """Install zipper on first GPFS client when enabled (ibm_cloud or ocpvirt)."""
+
+    from framework.context.loader import configuration_path
+    from library.zipper.config import load_zipper_profile
+
+    zipper = load_zipper_profile(configuration_path())
+    if not zipper.enabled:
+        logger.info("Zipper bring-up disabled (zipper.default.enabled=false); skip")
+        return
+    if not has_gpfs_client:
+        logger.info("Zipper enabled but no access=gpfs client; skip install")
+        return
+    bringup_zipper_on_gpfs_client(
+        env_name=env.env_name,
+        work_dir=work_dir,
+        runner=runner,
+        configuration=configuration_path(),
+        spec_overrides=zipper,
+        dry_run=dry_run,
+    )
 
 
 def teardown_environment(

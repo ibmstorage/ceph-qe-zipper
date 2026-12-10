@@ -43,7 +43,7 @@ ceph-zypper deploy ... --log-file work/context/my-run/deploy.log
 ceph-zypper deploy ... --fresh
 ```
 
-Live deploy: plan/preflight → create tagged VSIs in parallel (or reuse existing names) → inject local SSH pubs → OS prereqs → copy the installer onto the admin node → silent install → `spectrumscale` toolkit → write `work/context/<env>/run.yaml`. `--fresh` deletes `{env}-*` first. Teardown `--level all` deletes resources whose names start with the env prefix.
+Live deploy: plan/preflight → create tagged VSIs in parallel (or reuse existing names) → inject local SSH pubs → OS prereqs → copy the installer onto the admin node → silent install → `spectrumscale` toolkit → join GPFS clients → write `work/context/<env>/run.yaml` → **zipper** on first GPFS client (when enabled). `--fresh` deletes `{env}-*` first. Teardown `--level all` deletes resources whose names start with the env prefix. See [docs/zipper-nsfs.md](docs/zipper-nsfs.md).
 
 ## Install
 

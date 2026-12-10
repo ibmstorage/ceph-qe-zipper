@@ -13,5 +13,6 @@
 | `scale/ces_address_pin.py` | After deploy: `mmces address move` each pool IP onto `protocol_nodes[i]` + `address policy node-affinity` (VPC static bind) |
 | `scale/ces_s3_setup.py` | When `s3` enabled: `mms3 config change ALLOW_HTTP=true --force`, chown deploy bucket dirs, idempotent `mms3` account + bucket; helpers `ensure_fresh_ephemeral_s3_path` (rm leaf + `mkdir -p` parent) / `remove_ephemeral_s3_tree` / `recreate_deploy_s3_bucket` for UUID-scoped live suites; non-secret `s3` metadata on `spec.resolved` |
 | `scale/gpfs_client.py` | Join `access: gpfs` VSIs after toolkit; `mmount` for POSIX tests |
+| `zipper/bringup.py` | Greenfield: end of `deploy` when `zipper.enabled`. Brownfield/upgrade: call from tests/fixtures (no separate CLI) |
 
 `execute_toolkit` refuses to run until the admin private IP, every hostname, every NSD device, and the CES address list are set. Those values come from provision, not from inventing them here.

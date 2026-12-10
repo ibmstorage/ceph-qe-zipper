@@ -26,6 +26,7 @@
 | New install step | `workflows/scale/` taking a `ClusterSpec` |
 | New profile | `configs/configuration.yaml` / `configs/infra.yaml` (OCP Virt) and `configs/README.md` |
 | New environment | `deployments/infra/scale/*.yaml` and `deployments/README.md` |
+| Zipper / RGW NSFS bring-up | `library/zipper/` + `workflows/zipper/bringup.py` (GPFS client; IBM Cloud + OCP) |
 | OCP Virt / KubeVirt cloud | `library/ocpvirt/` + shared defaults in `configs/infra.yaml`, tenants in `configuration.yaml` |
 | Live test | `tests/sanity/` or `tests/protocols/` |
 | Fixture | `framework/fixtures/` |

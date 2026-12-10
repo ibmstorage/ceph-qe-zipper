@@ -87,7 +87,10 @@ ocpvirt:
   rdu3_ceph_core:
     extends: rdu3_defaults
     namespace: ceph-core--runtime-int
-    ces_ip_start: 192.168.0.210
+    ces_ip_pool:
+      - 192.168.12.11
+      - 192.168.12.12
+      - 192.168.12.13
   rdu3_ceph_ci:
     extends: rdu3_defaults
     namespace: ceph-ci--runtime-int
@@ -99,3 +102,17 @@ ocpvirt:
 
 ces:
   ces-default: {}
+
+# Zipper (RGW NSFS) on first GPFS client; empty gpfs_root → {filesystem_mount}/rgw-nsfs
+zipper:
+  default:
+    enabled: true
+    repo_url: https://github.com/ceph/ceph.git
+    branch: rgw-standalone
+    src_dir: /root/ceph-nsfs
+    port: 8000
+    ninja_jobs: 1
+    gpfs_root: ""
+    adopt_cfg: ""
+    rgw_user: rgwnsfs
+    rgw_uid: 71000

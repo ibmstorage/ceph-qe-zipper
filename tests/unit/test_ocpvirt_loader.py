@@ -37,6 +37,7 @@ def test_load_ocpvirt_shipped_context() -> None:
         "192.168.12.13",
     ]
     assert env.clients["client-1"].infra == "ocpvirt"
+
     assert env.clients["client-1"].os_profile == "rhel9-ocpvirt"
 
 

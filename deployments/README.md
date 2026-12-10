@@ -103,7 +103,7 @@ The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `a
 
 ## OCP Virtualization (`scale-ocpvirt-ces.yaml`)
 
-Same four-node CES layout as `scale-ibm-vpc-ces.yaml`, with `infra: ocpvirt`. Details (tenants, Multus CES VIP pools, defaults): [docs/ocpvirt-scale.md](../docs/ocpvirt-scale.md).
+Same four-node CES layout as `scale-ibm-vpc-ces.yaml`, with `infra: ocpvirt`. CES/VIP addresses from Multus NAD `ceph-public` via `ces_ip_pool` on `rdu3_ceph_core` (three VIPs for three protocol nodes); other tenants use `ces_ip_start`. Details (tenants, profiles, defaults): [docs/ocpvirt-scale.md](../docs/ocpvirt-scale.md).
 
 ```bash
 ceph-zypper deploy \

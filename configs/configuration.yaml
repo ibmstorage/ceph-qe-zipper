@@ -87,7 +87,10 @@ ocpvirt:
   rdu3_ceph_core:
     extends: rdu3_defaults
     namespace: ceph-core--runtime-int
-    ces_ip_start: 192.168.0.210
+    ces_ip_pool:
+      - 192.168.12.11
+      - 192.168.12.12
+      - 192.168.12.13
   rdu3_ceph_ci:
     extends: rdu3_defaults
     namespace: ceph-ci--runtime-int

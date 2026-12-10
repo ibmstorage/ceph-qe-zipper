@@ -103,7 +103,7 @@ The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `a
 
 ## OCP Virtualization (`scale-ocpvirt-ces.yaml`)
 
-Same four-node CES layout as `scale-ibm-vpc-ces.yaml` (protocol client + `access: gpfs` Scale client), but `infra: ocpvirt` / `os_profile: rhel9-ocpvirt`. Nodes are KubeVirt VMs (`o1.large`); guest image `datasource://rhel96`; RHSM on; `secure_boot: false`. CES addresses from `ces_ip_start` / `ces_ip_pool` (Multus L2). Run from a host that reaches the OpenShift API and guest IPs. Default context profile is `rdu3_ceph_core`; other shipped tenants (`rdu3_ceph_ci`, `rdu3_ceph_jenkins`) are in `configuration.yaml` — select via `ocpvirt.namespace`, `--ocpvirt-namespace`, or `infra_profile`.
+Same four-node CES layout as `scale-ibm-vpc-ces.yaml` (protocol client + `access: gpfs` Scale client), but `infra: ocpvirt` / `os_profile: rhel9-ocpvirt`. Nodes are KubeVirt VMs (`o1.large`); guest image `datasource://rhel96`; RHSM on; `secure_boot: false`. CES/VIP addresses from Multus NAD `ceph-public` via `ces_ip_pool` on `rdu3_ceph_core` (three VIPs for three protocol nodes); other tenants use `ces_ip_start`. Run from a host that reaches the OpenShift API and guest IPs. Default profile is `rdu3_ceph_core`; other shipped tenants (`rdu3_ceph_ci`, `rdu3_ceph_jenkins`) — select via `ocpvirt.namespace`, `--ocpvirt-namespace`, or `infra_profile`.
 
 ```bash
 ceph-zypper deploy \

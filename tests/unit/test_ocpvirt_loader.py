@@ -31,7 +31,11 @@ def test_load_ocpvirt_shipped_context() -> None:
     assert getattr(rhsm, "enabled", False) is True
     ocp = cluster.resolved["ocpvirt"]
     assert ocp["namespace"] == "ceph-core--runtime-int"
-    assert ocp["ces_ip_start"]
+    assert ocp.get("ces_ip_pool") == [
+        "192.168.12.11",
+        "192.168.12.12",
+        "192.168.12.13",
+    ]
     assert env.clients["client-1"].infra == "ocpvirt"
     assert env.clients["client-1"].os_profile == "rhel9-ocpvirt"
 
@@ -59,6 +63,11 @@ def test_all_shipped_ocpvirt_profiles_load() -> None:
         if start:
             assert start not in starts, f"duplicate ces_ip_start {start} on {name}"
             starts.add(start)
+        pool = ocp.get("ces_ip_pool")
+        if isinstance(pool, list) and pool:
+            for addr in pool:
+                assert str(addr) not in starts, f"duplicate CES/VIP {addr} on {name}"
+                starts.add(str(addr))
         env = load_env_context(
             ROOT / "deployments/infra/scale/scale-ocpvirt-ces.yaml",
             env_name=f"shipped-{name}",

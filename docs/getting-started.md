@@ -55,7 +55,10 @@ ceph-zypper teardown \
   --level all
 ```
 
+Zipper (RGW NSFS / ZGW): `deploy` does **cluster + zipper** (greenfield) on the first GPFS client when `zipper.default.enabled: true`. For brownfield clusters or upgrade flows, ZGW is brought up from test cases or fixtures. See [zipper-nsfs.md](zipper-nsfs.md).
+
 Dry-run (no cloud or SSH):
+
 
 ```bash
 ceph-zypper deploy \

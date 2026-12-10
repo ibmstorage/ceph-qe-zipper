@@ -1,6 +1,6 @@
 # Profiles
 
-`configs/configuration.yaml` holds lab defaults and OCP Virt **tenant** profiles. Shared OCP Virt fields live once in sibling [`infra.yaml`](infra.yaml) (`rdu3_defaults`) and are merged at load. A deployment context names a profile; it does not copy the VPC or the installer path.
+`configs/configuration.yaml` holds lab defaults (IBM Cloud, OS, Scale, zipper) and OCP Virt **tenant** profiles. Shared OCP Virt fields live once in sibling [`infra.yaml`](infra.yaml) (`rdu3_defaults`) and are merged at load. A deployment context names a profile; it does not copy the VPC or the installer path.
 
 ## ibm_cloud
 
@@ -76,18 +76,41 @@ Only keys the OCP Virt provider reads are kept (`server`, `namespace`, `storage_
 | `profile` | no | Default `VirtualMachineClusterInstancetype` (default `o1.large`) |
 | `image_name` | no | CDI image, often `datasource://rhel96` |
 | `datasources` | recommended | Map short aliases to full `datasource://ns/name` URLs |
-| `ces_ip_start` | yes* | First CES address on the Multus subnet (sequential) |
-| `ces_ip_pool` | yes* | Explicit list of CES addresses (alternative to `ces_ip_start`) |
+| `ces_ip_start` | yes* | First CES/VIP address on the Multus subnet (sequential) |
+| `ces_ip_pool` | yes* | Explicit CES/VIP list (preferred for fixed lab ranges) |
 | `secure_boot` | no | EFI Secure Boot (default `false`) |
 | `access_modes` | no | PVC access modes (default `ReadWriteOnce`) |
 
 \* One of `ces_ip_start` or `ces_ip_pool` is required on the **resolved** profile (base alone is not selectable).
 
+`rdu3_ceph_core` sets `ces_ip_pool` (three CES/VIP addresses for `address_count: 3`) on Multus NAD `ceph-public`; other shipped tenants use `ces_ip_start`. These are Scale CES service IPs (pinned per protocol node); cloud floating-IP / LB VIP is not automated.
+
 Selectable tenants: `rdu3_ceph_core`, `rdu3_ceph_ci`, `rdu3_ceph_jenkins`. Select with `credentials.yaml` → `ocpvirt.namespace`, CLI `--ocpvirt-namespace`, or context `infra_profile`.
 
 ## ces
 
+
 A named profile may be empty. Protocols and `address_count` come from the deployment context.
+
+## zipper
+
+RGW NSFS source-build + daemon on the first **GPFS client** (`access: gpfs`). Greenfield: At the **end of `ceph-zypper deploy`** (cluster + zipper) for IBM Cloud and OCP Virt when `enabled: true` and a GPFS client exists. Brownfield / upgrade: enabled programmatically from test cases/fixtures via `workflows.zipper.bringup`.
+
+
+| Field | Default | Notes |
+|-------|---------|--------|
+| `enabled` | `true` | Install during deploy |
+| `repo_url` | `https://github.com/ceph/ceph.git` | Ceph source (`rgw-standalone`; see `docs/zgw-rgw-nsfs-install.md`) |
+| `branch` | `rgw-standalone` | |
+| `src_dir` | `/root/ceph-nsfs` | On the GPFS client |
+| `port` | `8000` | beast listen port on the GPFS client |
+| `ninja_jobs` | `1` | Keep low on ≈8GiB GPFS clients (OOM at `-j2`) |
+| `gpfs_root` | empty | Empty → `{filesystem_mount}/rgw-nsfs` |
+| `adopt_cfg` | empty | Optional NooBaa adoption dir |
+| `rgw_user` / `rgw_uid` | `rgwnsfs` / `71000` | Daemon user |
+
+Does **not** build an RPM — clone → cmake → ninja `radosgw` → vstart → re-exec. The **GPFS client** needs `git`, `cmake`, `ninja`, `setcap` (libcap). Infra-agnostic: same hook after `deploy` for `ibm_cloud` and `ocpvirt`.
+
 
 ## Credentials
 

@@ -11,6 +11,8 @@
 | `ibmcloud/provider.py` | `CloudProvider` protocol |
 | `ibmcloud/vpc_api.py` | Live IBM VPC create (VNI) / wait-delete; CES secondary bind + IP spoofing |
 | `ibmcloud/fake.py` | In-memory provider for unit tests and `--dry-run` |
+| `zipper/config.py` | Zipper (RGW NSFS) bring-up profile load |
+| `zipper/script.py` | Render remote source-build + daemon bash script |
 | `ocpvirt/api.py` | Live OCP Virt (KubeVirt); Multus CES; non-link-local IPv4 for SSH; NSD `/dev/vdc+` |
 | `ocpvirt/vm_cr.py` | VirtualMachine / DataVolume CR builders |
 | `ocpvirt/credentials.py` | Resolve SA token / CA / profile (`ocpvirt.namespace`) from credentials.yaml |

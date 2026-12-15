@@ -23,6 +23,8 @@ Reserved CES IPs must resolve on Scale nodes before `mmces address add` (part of
 
 On IBM Cloud VPC, creating the reserved IP and adding a guest alias is not enough: deploy also **binds each CES reserved IP as a secondary address** on the matching protocol node VNI and enables **IP spoofing**. VSIs are created with `primary_network_attachment` + VNI (classic `primary_network_interface` cannot bind secondaries). Each VNI gets a **VPC-unique** name derived from the instance name (a shared name like `eth0` makes parallel creates fail). Without that bind, clients see `Destination Host Unreachable` / ARP failure even when `mmces` and `ip addr` look correct on the protocol node. Full CES failover automation (`mmcesExtendedIpMgmt`) is a follow-up; static bind unblocks IO. Classic-NIC VSIs from older deploys must be recreated (`--fresh` / teardown + deploy).
 
+On OCP Virt, CES/VIP addresses come from Multus NAD `ceph-public` (`ces_ip_pool` in `configuration.yaml`). Secondary bind / IP spoofing are no-ops; Scale hosts the CES aliases in-guest and the toolkit still pins each VIP to a protocol node.
+
 After `spectrumscale deploy`, the toolkit **pins** each CES pool IP onto `protocol_nodes[i]` (same order as the VPC secondary bind) via `mmces address move`, then sets `mmces address policy node-affinity` so Scale does not freely rebalance away from that map. Without the pin, toolkit rebalance can place a CES IP on a node that does not hold the matching VPC secondary — clients then see NFS mount timeouts on that address.
 
 **Client roles (never both on one host):**

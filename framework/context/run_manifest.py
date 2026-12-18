@@ -24,8 +24,10 @@ def write_run_manifest(
     protocols: tuple[str, ...],
     filesystem_mount: str,
     s3: dict[str, Any] | None = None,
+    node_roles: dict[str, tuple[str, ...]] | None = None,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    roles_by_id = node_roles or {}
     payload: dict[str, Any] = {
         "env_name": env_name,
         "context_path": context_path,
@@ -42,6 +44,7 @@ def write_run_manifest(
                 "private_ip": node.private_ip,
                 "reserved_ip_id": node.reserved_ip_id,
                 "role": node.role,
+                "roles": list(roles_by_id.get(node.node_id) or ()),
                 "devices": list(node.devices),
             }
             for node in provisioned.nodes

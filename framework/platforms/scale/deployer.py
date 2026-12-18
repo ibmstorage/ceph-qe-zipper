@@ -23,6 +23,7 @@ from workflows.scale.bootstrap import prepare_nodes, stage_installer
 from workflows.scale.gpfs_client import join_gpfs_clients
 from workflows.scale.hosts import ces_host_lines, ensure_host_lines
 from workflows.scale.toolkit import execute_toolkit
+from workflows.zgw.bringup import bringup_zgw_on_protocol_node
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +106,46 @@ def deploy_environment(
         protocols=spec.ces.protocols,
         filesystem_mount=spec.filesystem.mount,
         s3=s3_meta if isinstance(s3_meta, dict) else None,
+        node_roles={node.id: tuple(str(role) for role in node.roles) for node in spec.nodes},
     )
     logger.info("Wrote run manifest %s", manifest)
+    _maybe_bringup_zgw(
+        env,
+        spec=spec,
+        work_dir=work_dir,
+        runner=ssh,
+        dry_run=dry_run,
+    )
     return manifest
+
+
+def _maybe_bringup_zgw(
+    env: EnvContext,
+    *,
+    spec: ClusterSpec,
+    work_dir: Path,
+    runner: CommandRunner,
+    dry_run: bool,
+) -> None:
+    """Install ZGW on protocol nodes with role ``zgw`` when ``services.zgw`` is set."""
+
+    from framework.context.loader import configuration_path
+    from library.zgw.config import load_zgw_profile
+
+    if spec.zgw is None:
+        logger.info("ZGW bring-up skipped (no services.zgw in context)")
+        return
+    profile = spec.zgw.profile or "zgw-default"
+    zgw = load_zgw_profile(configuration_path(), profile=profile)
+    bringup_zgw_on_protocol_node(
+        env_name=env.env_name,
+        work_dir=work_dir,
+        runner=runner,
+        configuration=configuration_path(),
+        zgw_profile=profile,
+        spec_overrides=zgw,
+        dry_run=dry_run,
+    )
 
 
 def teardown_environment(

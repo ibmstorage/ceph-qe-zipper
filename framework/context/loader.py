@@ -18,6 +18,7 @@ from framework.context.models import (
     FilesystemSpec,
     NodeSpec,
     VolumeSpec,
+    ZgwSpec,
 )
 from library.ibmcloud.ssh_keys import ibm_ssh_key_names
 from library.ocpvirt.credentials import ocpvirt_auth, resolve_ocpvirt_namespace
@@ -212,6 +213,12 @@ def _cluster(
         address_count=address_count,
         profile=ces_profile_name,
     )
+    zgw_raw = services.get("zgw")
+    zgw: ZgwSpec | None = None
+    if zgw_raw is not None:
+        zgw_map = _mapping(zgw_raw or {}, f"{cluster_id}.services.zgw")
+        zgw_profile = str(zgw_map.get("profile") or "zgw-default")
+        zgw = ZgwSpec(profile=zgw_profile)
     ocp_auth = ocpvirt_auth(secrets) if infra == "ocpvirt" else {}
     ssh_private = _ssh_private_key(secrets)
     if infra == "ocpvirt" and ocp_auth.get("private_key_path") and not ssh_private:
@@ -221,6 +228,7 @@ def _cluster(
         nodes=nodes,
         filesystem=filesystem,
         ces=ces,
+        zgw=zgw,
         infra_profile=infra_profile,
         os_profile=os_profile,
         scale_profile=scale_profile,

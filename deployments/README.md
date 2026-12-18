@@ -103,7 +103,7 @@ The one-node file `scale-ibm-vpc.yaml` uses replica 1, one protocol node, and `a
 
 ## OCP Virtualization (`scale-ocpvirt-ces.yaml`)
 
-Same four-node CES layout as `scale-ibm-vpc-ces.yaml` (protocol client + `access: gpfs` Scale client), but `infra: ocpvirt` / `os_profile: rhel9-ocpvirt`. Nodes are KubeVirt VMs (`o1.large`); guest image `datasource://rhel96`; RHSM on; `secure_boot: false`. CES addresses from `ces_ip_start` / `ces_ip_pool` (Multus L2). Run from a host that reaches the OpenShift API and guest IPs. Default context profile is `rdu3_ceph_core`; other shipped tenants (`rdu3_ceph_ci`, `rdu3_ceph_jenkins`) are in `configuration.yaml` — select via `ocpvirt.namespace`, `--ocpvirt-namespace`, or `infra_profile`.
+Same four-node CES layout as `scale-ibm-vpc-ces.yaml`, with `infra: ocpvirt`. Details (tenants, Multus CES VIP pools, defaults): [docs/ocpvirt-scale.md](../docs/ocpvirt-scale.md).
 
 ```bash
 ceph-zypper deploy \
@@ -114,10 +114,37 @@ ceph-zypper deploy \
 
 ## Dedicated CES + S3 (`scale-ibm-vpc-ces-s3.yaml`)
 
-NSD/quorum on `n1`–`n3` (no protocol). Admin on `n4`. Protocol-only `p1`–`p2` run **CES S3 only** (NooBaa NSFS; no NFS/SMB) with `address_count: 2`. After deploy, the toolkit creates a lab S3 account/bucket via `mms3` (see `docs/ces-protocols.md`).
+NSD/quorum on `n1`–`n3` (no protocol). Admin on `n4`. Protocol-only `p1`–`p2` run **CES S3 only** (NooBaa NSFS; no NFS/SMB) with `address_count: 2`. After deploy, the toolkit creates a lab S3 account/bucket via `mms3` (see `docs/ces-protocols.md`). **No ZGW** unless you add `services.zgw`.
 
 ```bash
 ceph-zypper deploy \
   --context deployments/infra/scale/scale-ibm-vpc-ces-s3.yaml \
   --env-name scale-s3-01
 ```
+
+## CES S3 + ZGW (`scale-ibm-vpc-ces-s3-zgw.yaml`)
+
+Same layout as `scale-ibm-vpc-ces-s3.yaml`, plus opt-in ZGW:
+
+```yaml
+services:
+  ces:
+    profile: ces-default
+    protocols: [s3]
+    address_count: 2
+  zgw:
+    profile: zgw-default
+# p1 roles: [protocol, zgw]
+```
+
+Deploy order: Scale → CES S3 → ZGW on `p1` `:8000`. See [docs/zipper-nsfs.md](../docs/zipper-nsfs.md).
+
+```bash
+ceph-zypper deploy \
+  --context deployments/infra/scale/scale-ibm-vpc-ces-s3-zgw.yaml \
+  --env-name scale-s3-zgw-01
+```
+
+## OCP Virt
+
+Profiles, tenants, Multus CES VIPs: [docs/ocpvirt-scale.md](../docs/ocpvirt-scale.md).

@@ -60,6 +60,17 @@ class CesSpec:
 
 
 @dataclass
+class ZgwSpec:
+    """Opt-in ZGW / RGW NSFS service (``services.zgw`` in context).
+
+    Presence of this object means deploy should bring up ZGW on nodes with
+    role ``zgw``. Profile merges over code defaults via ``configs/configuration.yaml``.
+    """
+
+    profile: str = "zgw-default"
+
+
+@dataclass
 class ClientSpec:
     client_id: str
     infra: str
@@ -84,6 +95,7 @@ class ClusterSpec:
     cluster_name_suffix: str = "_cluster"
     platform: str = "scale"
     infra: str = "ibm_cloud"
+    zgw: ZgwSpec | None = None
     resolved: dict[str, object] = field(default_factory=dict)
 
     def admin_node(self) -> NodeSpec:
@@ -96,6 +108,9 @@ class ClusterSpec:
 
     def protocol_nodes(self) -> tuple[NodeSpec, ...]:
         return tuple(node for node in self.nodes if NodeRole.PROTOCOL in node.roles)
+
+    def zgw_nodes(self) -> tuple[NodeSpec, ...]:
+        return tuple(node for node in self.nodes if NodeRole.ZGW in node.roles)
 
     def resolved_cluster_name(self) -> str:
         if self.cluster_name:

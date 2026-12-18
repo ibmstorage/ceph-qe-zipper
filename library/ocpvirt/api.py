@@ -58,18 +58,22 @@ class OcpVirtProvider:
         self._ssl_ca_cert = ssl_ca_cert
         self._ca_data = certificate_authority_data
         self._namespace = str(ocp["namespace"])
-        self._custom: Any | None = None
-        self._core: Any | None = None
         self._reserved_ips: dict[str, str] = {}
         self._ces_seq = 0
         self._ca_temp: str | None = None
-        # kubernetes ApiClient is not safe for parallel create_vsi workers.
+        # kubernetes ApiClient is not thread-safe. Parallel provision (create + wait
+        # on other VSIs) must not share one client — that corrupts requests and
+        # surfaces as bogus 404s (e.g. cloud-init Secret "not found" mid-create).
+        self._local = threading.local()
         self._api_lock = threading.RLock()
         self._ip_lock = threading.Lock()
+        self._ca_lock = threading.Lock()
 
     def _clients(self) -> tuple[Any, Any]:
-        if self._custom is not None and self._core is not None:
-            return self._custom, self._core
+        custom = getattr(self._local, "custom", None)
+        core = getattr(self._local, "core", None)
+        if custom is not None and core is not None:
+            return custom, core
         from kubernetes import client
 
         configuration = client.Configuration()
@@ -80,17 +84,23 @@ class OcpVirtProvider:
         if self._ssl_ca_cert:
             configuration.ssl_ca_cert = str(Path(self._ssl_ca_cert).expanduser())
         elif self._ca_data:
-            pem = base64.b64decode(self._ca_data)
-            handle = tempfile.NamedTemporaryFile(prefix="ocpvirt-ca-", suffix=".crt", delete=False)
-            handle.write(pem)
-            handle.flush()
-            handle.close()
-            self._ca_temp = handle.name
-            configuration.ssl_ca_cert = handle.name
+            with self._ca_lock:
+                if self._ca_temp is None:
+                    pem = base64.b64decode(self._ca_data)
+                    handle = tempfile.NamedTemporaryFile(
+                        prefix="ocpvirt-ca-", suffix=".crt", delete=False
+                    )
+                    handle.write(pem)
+                    handle.flush()
+                    handle.close()
+                    self._ca_temp = handle.name
+            configuration.ssl_ca_cert = self._ca_temp
         api_client = client.ApiClient(configuration)
-        self._custom = client.CustomObjectsApi(api_client)
-        self._core = client.CoreV1Api(api_client)
-        return self._custom, self._core
+        custom = client.CustomObjectsApi(api_client)
+        core = client.CoreV1Api(api_client)
+        self._local.custom = custom
+        self._local.core = core
+        return custom, core
 
     def lookup(self) -> CloudIds:
         """Return stub CloudIds; OCP uses namespace/image from the profile."""
@@ -155,7 +165,7 @@ class OcpVirtProvider:
             self._ocp.get("datasources") if isinstance(self._ocp.get("datasources"), dict) else {},
         )
 
-        # Serialize mutating API calls: shared kubernetes client is not thread-safe.
+        # Serialize VM create mutations (DV + secret + VM) across workers.
         with self._api_lock:
             data_vols = self._create_blank_volumes(
                 custom,
@@ -410,7 +420,7 @@ class OcpVirtProvider:
         if not start:
             raise ValueError(
                 "ocpvirt profile needs ces_ip_pool (list) or ces_ip_start "
-                "(e.g. 192.168.0.210) for CES addresses"
+                "(e.g. 192.168.0.210) for CES/VIP addresses"
             )
         base = ipaddress.ip_address(start)
         address = str(base + self._ces_seq)
@@ -466,7 +476,11 @@ class OcpVirtProvider:
         return names
 
     def _ensure_cloudinit_secret(self, core: Any, secret_name: str) -> None:
-        """Create or replace the cloud-init Secret (safe under parallel provision)."""
+        """Create or replace the cloud-init Secret (safe under parallel provision).
+
+        Caller must already hold ``_api_lock`` (create_vsi does). Retries briefly
+        so a transient API glitch cannot leave the VM create without userdata.
+        """
         from kubernetes import client
         from kubernetes.client.rest import ApiException
 
@@ -482,33 +496,48 @@ class OcpVirtProvider:
             type="Opaque",
             string_data={"userdata": userdata},
         )
-        with self._api_lock:
+        last: BaseException | None = None
+        for attempt in range(1, 4):
             try:
-                existing = core.read_namespaced_secret(secret_name, self._namespace)
-                meta = getattr(body, "metadata", None)
-                existing_meta = getattr(existing, "metadata", None)
-                if meta is not None and existing_meta is not None:
-                    meta.resource_version = existing_meta.resource_version
-                core.replace_namespaced_secret(secret_name, self._namespace, body)
-                logger.info("Replaced cloud-init Secret %s", secret_name)
-                return
+                try:
+                    existing = core.read_namespaced_secret(secret_name, self._namespace)
+                    meta = getattr(body, "metadata", None)
+                    existing_meta = getattr(existing, "metadata", None)
+                    if meta is not None and existing_meta is not None:
+                        meta.resource_version = existing_meta.resource_version
+                    core.replace_namespaced_secret(secret_name, self._namespace, body)
+                    logger.info("Replaced cloud-init Secret %s", secret_name)
+                    return
+                except ApiException as exc:
+                    if getattr(exc, "status", None) != 404:
+                        raise
+                try:
+                    core.create_namespaced_secret(self._namespace, body)
+                    logger.info("Created cloud-init Secret %s", secret_name)
+                    return
+                except ApiException as exc:
+                    if getattr(exc, "status", None) != 409:
+                        raise
+                    # Lost a create race: re-read and replace with resourceVersion.
+                    existing = core.read_namespaced_secret(secret_name, self._namespace)
+                    meta = getattr(body, "metadata", None)
+                    existing_meta = getattr(existing, "metadata", None)
+                    if meta is not None and existing_meta is not None:
+                        meta.resource_version = existing_meta.resource_version
+                    core.replace_namespaced_secret(secret_name, self._namespace, body)
+                    logger.info("Replaced cloud-init Secret %s after create race", secret_name)
+                    return
             except ApiException as exc:
-                if getattr(exc, "status", None) != 404:
-                    raise
-            try:
-                core.create_namespaced_secret(self._namespace, body)
-                logger.info("Created cloud-init Secret %s", secret_name)
-            except ApiException as exc:
-                if getattr(exc, "status", None) != 409:
-                    raise
-                # Lost a create race: re-read and replace with resourceVersion.
-                existing = core.read_namespaced_secret(secret_name, self._namespace)
-                meta = getattr(body, "metadata", None)
-                existing_meta = getattr(existing, "metadata", None)
-                if meta is not None and existing_meta is not None:
-                    meta.resource_version = existing_meta.resource_version
-                core.replace_namespaced_secret(secret_name, self._namespace, body)
-                logger.info("Replaced cloud-init Secret %s after create race", secret_name)
+                last = exc
+                logger.warning(
+                    "cloud-init Secret %s attempt %s/3 failed: %s",
+                    secret_name,
+                    attempt,
+                    exc,
+                )
+                time.sleep(1.0 * attempt)
+        assert last is not None
+        raise last
 
     def _wait_vm_ready(self, custom: Any, vm_name: str) -> None:
         deadline = time.time() + _VM_READY_TIMEOUT

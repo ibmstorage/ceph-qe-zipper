@@ -44,8 +44,13 @@ def parse_args(argv: list[str] | None = None) -> Args:
 
     deploy = sub.add_parser(
         "deploy",
-        help="Provision VSIs, install Scale, and write work/context/<env>/run.yaml.",
+        help=(
+            "Provision cluster (VSIs/VMs + Scale + CES/GPFS) and write "
+            "work/context/<env>/run.yaml; installs ZGW on protocol nodes with "
+            "role zgw only when context has services.zgw (opt-in)."
+        ),
     )
+
     _add_common(deploy)
     deploy.add_argument("--env-name", required=True)
     deploy.add_argument(

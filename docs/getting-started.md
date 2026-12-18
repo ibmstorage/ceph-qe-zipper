@@ -55,7 +55,10 @@ ceph-zypper teardown \
   --level all
 ```
 
+ZGW (RGW NSFS): opt-in via context `services.zgw` + node role `zgw` on a **protocol** node (example `scale-ibm-vpc-ces-s3-zgw.yaml`). Deploy order: Scale → CES (if any) → ZGW. Without `services.zgw`, deploy is Scale/CES only. Brownfield: call `workflows.zgw.bringup` from tests. See [zipper-nsfs.md](zipper-nsfs.md). NooBaa CES S3 is independent — you can run Scale without S3, or ZGW without NooBaa; they are not a drop-in for each other yet.
+
 Dry-run (no cloud or SSH):
+
 
 ```bash
 ceph-zypper deploy \

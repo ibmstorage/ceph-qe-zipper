@@ -58,7 +58,10 @@ S3_ACCOUNT_SCALE_N = 10
 
 
 class NodeRole(enum.StrEnum):
-    """Installation-toolkit node roles. Flags are applied in this order."""
+    """Installation-toolkit node roles. Flags are applied in this order.
+
+    ``ZGW`` is a zypper placement marker only (not a spectrumscale node flag).
+    """
 
     QUORUM = "quorum"
     MANAGER = "manager"
@@ -66,6 +69,7 @@ class NodeRole(enum.StrEnum):
     NSD = "nsd"
     PROTOCOL = "protocol"
     GUI = "gui"
+    ZGW = "zgw"
 
 
 ROLE_FLAGS: tuple[tuple[NodeRole, str], ...] = (

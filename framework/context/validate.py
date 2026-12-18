@@ -36,6 +36,7 @@ def validate_cluster(spec: ClusterSpec) -> None:
     spec.admin_node()
     _validate_filesystem(spec)
     _validate_ces(spec)
+    _validate_zgw(spec)
     _validate_replication(spec)
 
 
@@ -93,6 +94,23 @@ def _validate_ces(spec: ClusterSpec) -> None:
             )
     if ces.addresses and len(ces.addresses) != ces.address_count:
         raise ContextError(f"{spec.cluster_id}: addresses length must equal address_count when set")
+
+
+def _validate_zgw(spec: ClusterSpec) -> None:
+    """``services.zgw`` requires at least one protocol node marked ``roles: […, zgw]``."""
+    if spec.zgw is None:
+        return
+    zgw_nodes = spec.zgw_nodes()
+    if not zgw_nodes:
+        raise ContextError(
+            f"{spec.cluster_id}: services.zgw requires at least one node with role 'zgw'"
+        )
+    for node in zgw_nodes:
+        if NodeRole.PROTOCOL not in node.roles:
+            raise ContextError(
+                f"{spec.cluster_id}: zgw node {node.id} must also have role 'protocol' "
+                "(ZGW lands where CES protocol / NooBaa-class nodes run)"
+            )
 
 
 def _validate_replication(spec: ClusterSpec) -> None:

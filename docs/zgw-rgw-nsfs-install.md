@@ -478,8 +478,22 @@ cd "$SRC"
 git fetch origin "$BRANCH"
 git checkout "$BRANCH"
 git pull --ff-only origin "$BRANCH"
+# Skip arrow/breakpad/lss (sticky so install-deps.sh cannot re-fetch them):
+git config submodule.src/arrow.update none
+git config submodule.src/breakpad.update none
+git config submodule.src/lss.update none
+rm -rf src/arrow src/breakpad src/lss
 git submodule update --init --recursive --recommend-shallow
+# Shallow init can leave empty trees (only .git); force-checkout those (not arrow/breakpad/lss):
+git submodule foreach '
+  case "$sm_path" in src/arrow|src/breakpad|src/lss) exit 0 ;; esac
+  if [[ -z "$(ls -A . 2>/dev/null | grep -v "^\\.git$")" ]]; then
+    echo "Re-checking out empty submodule $sm_path"
+    cd "$toplevel" && git submodule update --init --force -- "$sm_path"
+  fi
+'
 git log -1 --oneline
+# then: FOR_MAKE_CHECK=false ./install-deps.sh
 ```
 
 **Validation:** `git log -1` is on `**rgw-standalone`** (includes #73884).
@@ -505,12 +519,14 @@ if [[ ! -d $BUILD ]]; then
     -DWITH_RADOSGW_STANDALONE=ON \
     -DWITH_LIBURING=ON \
     -DWITH_SYSTEM_LIBURING=ON \
+    -DWITH_BREAKPAD=OFF \
+    -DWITH_MGR=OFF \
+    -DWITH_MGR_DASHBOARD_FRONTEND=OFF \
+    -DWITH_MANPAGE=OFF \
     -DWITH_RADOSGW_AMQP_ENDPOINT=OFF \
     -DWITH_RADOSGW_KAFKA_ENDPOINT=OFF \
     -DWITH_TESTS=OFF \
-    -DWITH_MANPAGE=OFF \
-    -DWITH_RADOSGW_LANCEDB=OFF \
-    -DWITH_MGR_DASHBOARD_FRONTEND=OFF
+    -DWITH_RADOSGW_LANCEDB=OFF
 fi
 ```
 
@@ -782,6 +798,8 @@ Do not point `ceph-zypper run-tests` CES S3 suites at ZGW unless fixtures/endpoi
 | `Could not find SPHINX_BUILD`         | Install `python3-sphinx` **or** `-DWITH_MANPAGE=OFF` (seen on `p1`)           |
 | `lancedb requires cargo >= 1.91`      | `-DWITH_RADOSGW_LANCEDB=OFF` or install recent cargo                          |
 | Dashboard / `npm` errors              | `-DWITH_MGR_DASHBOARD_FRONTEND=OFF`                                           |
+| `mgr-rook-client` / empty `rook_client` | `-DWITH_MGR=OFF` (RGW-only; skip mgr ExternalProject)                      |
+| Missing `src/isa-l/crc/*.asm`         | Empty shallow submodule — `git submodule update --init --force -- src/isa-l`  |
 | `'build' dir already exists`          | `rm -rf build` before re-`do_cmake`, or only run `ninja` if cache is good     |
 | `do_cmake.sh` / link errors           | Incomplete `./install-deps.sh`; missing Boost/OpenSSL/EXPAT/OATH/etc.         |
 | `liburing` configure/link fail        | Install `liburing` + `liburing-devel`                                         |

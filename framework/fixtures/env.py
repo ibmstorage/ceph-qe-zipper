@@ -177,3 +177,12 @@ def _ssh_private_key_from_runtime(env_context: dict[str, Any]) -> str:
     if value:
         return str(value)
     return str(Path("~/.ssh/id_rsa").expanduser())
+
+
+@pytest.fixture(scope="session")
+def zipper_info(run_manifest: dict[str, Any]) -> dict[str, Any]:
+    """Zipper metadata from run.yaml (present from greenfield deploy or brownfield bringup)."""
+    zipper = run_manifest.get("zipper")
+    if not isinstance(zipper, dict) or not zipper.get("endpoint"):
+        pytest.skip("run manifest has no zipper endpoint (enable at deploy or bring up in test)")
+    return zipper

@@ -1,6 +1,6 @@
 # Profiles
 
-`configs/configuration.yaml` holds lab defaults and OCP Virt **tenant** profiles. Shared OCP Virt fields live once in sibling [`infra.yaml`](infra.yaml) (`rdu3_defaults`) and are merged at load. A deployment context names a profile; it does not copy the VPC or the installer path.
+`configs/configuration.yaml` holds lab defaults (IBM Cloud, OS, Scale, zipper) and OCP Virt **tenant** profiles. Shared OCP Virt fields live once in sibling [`infra.yaml`](infra.yaml) (`rdu3_defaults`) and are merged at load. A deployment context names a profile; it does not copy the VPC or the installer path.
 
 ## ibm_cloud
 
@@ -76,18 +76,44 @@ Only keys the OCP Virt provider reads are kept (`server`, `namespace`, `storage_
 | `profile` | no | Default `VirtualMachineClusterInstancetype` (default `o1.large`) |
 | `image_name` | no | CDI image, often `datasource://rhel96` |
 | `datasources` | recommended | Map short aliases to full `datasource://ns/name` URLs |
-| `ces_ip_start` | yes* | First CES address on the Multus subnet (sequential) |
-| `ces_ip_pool` | yes* | Explicit list of CES addresses (alternative to `ces_ip_start`) |
+| `ces_ip_start` | yes* | First CES/VIP address on the Multus subnet (sequential) |
+| `ces_ip_pool` | yes* | Explicit CES/VIP list (preferred for fixed lab ranges) |
 | `secure_boot` | no | EFI Secure Boot (default `false`) |
 | `access_modes` | no | PVC access modes (default `ReadWriteOnce`) |
 
 \* One of `ces_ip_start` or `ces_ip_pool` is required on the **resolved** profile (base alone is not selectable).
 
+`rdu3_ceph_core` sets `ces_ip_pool` (three CES/VIP addresses for `address_count: 3`) on Multus NAD `ceph-public`; other shipped tenants use `ces_ip_start`. These are Scale CES service IPs (pinned per protocol node); cloud floating-IP / LB VIP is not automated.
+
 Selectable tenants: `rdu3_ceph_core`, `rdu3_ceph_ci`, `rdu3_ceph_jenkins`. Select with `credentials.yaml` → `ocpvirt.namespace`, CLI `--ocpvirt-namespace`, or context `infra_profile`.
 
 ## ces
 
+
 A named profile may be empty. Protocols and `address_count` come from the deployment context.
+
+## zgw
+
+Profile **overrides** for ZGW / RGW NSFS (code defaults in `library/zgw/config.py`).
+**Install is opt-in** via context `services.zgw` + node role `zgw` on a protocol node
+(see [docs/zipper-nsfs.md](../docs/zipper-nsfs.md)). Not enabled by a flag here.
+
+
+| Field | Default (code) | Notes |
+|-------|----------------|--------|
+| `repo_url` | `https://github.com/ceph/ceph.git` | Ceph source (`rgw-standalone`) |
+| `branch` | `rgw-standalone` | Override only what you need in `zgw.zgw-default` |
+| `src_dir` | `/root/ceph-nsfs` | On the **protocol** node |
+| `port` | `8000` | Beast listen port; bring-up aborts if busy |
+| `ninja_jobs` | `0` | `0` → `max(1, nproc/2)` on the node |
+| `gpfs_root` | empty | Empty → `{filesystem_mount}/rgw-nsfs` |
+| `adopt_cfg` | empty | Optional NooBaa config root for adoption (see below) |
+| `rgw_user` / `rgw_uid` | `rgwnsfs` / `71000` | Daemon user |
+
+**`adopt_cfg` / CES shared root:** empty = greenfield. For in-place NooBaa→ZGW adoption, point at the live CES S3 config tree on Scale (often under `/ibm/…/ces/s3-config` or similar). Discovery and version gate: [docs/zgw-rgw-nsfs-install.md](../docs/zgw-rgw-nsfs-install.md#adoption-optional--noobaa--zgw) (`mms3` / protocol-node paths). Do not invent an empty adopt directory.
+
+Does **not** build an RPM — clone → cmake → ninja `radosgw` → vstart → re-exec on the protocol node (`git`, `cmake`, `ninja`, `setcap`).
+
 
 ## Credentials
 

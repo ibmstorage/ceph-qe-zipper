@@ -25,11 +25,14 @@ from workflows.scale.hosts import ces_host_lines
 
 logger = logging.getLogger(__name__)
 
-# Parallel mesh verify can stampede sshd (MaxStartups → connection reset at kex).
-# Cap workers and retry flaky edges so Jenkins deploy/gpfs-client join stays reliable.
+# Parallel mesh can stampede sshd (MaxStartups → connection reset at kex),
+# especially right after heavy dnf (glibc) on new GPFS clients. Cap workers
+# and retry flaky edges so deploy / gpfs-client join stays reliable.
 _MESH_VERIFY_MAX_WORKERS = 8
 _MESH_VERIFY_ATTEMPTS = 5
 _MESH_VERIFY_DELAY_SECONDS = 5.0
+_MESH_PREPARE_ATTEMPTS = 5
+_MESH_PREPARE_DELAY_SECONDS = 5.0
 
 
 def ensure_mesh_ssh_for_cluster(spec: ClusterSpec, runner: CommandRunner) -> None:
@@ -108,7 +111,7 @@ def ensure_mesh_ssh(
     _distribute_shared_key(peers, pubkey, privkey, runner)
     run_parallel(
         peers,
-        lambda node: _prepare_node(node, pubkey, hosts_ensure, peers, runner),
+        lambda node: _prepare_one(node, pubkey, hosts_ensure, peers, runner),
         label=lambda node: node.name,
         what="Mesh SSH hosts/known_hosts",
     )
@@ -176,6 +179,22 @@ def _distribute_shared_key(
             label=lambda node: node.name,
             what="Distribute shared root SSH key",
         )
+
+
+def _prepare_one(
+    node: NodeSpec,
+    pubkey: str,
+    hosts_ensure: str,
+    peers: list[NodeSpec],
+    runner: CommandRunner,
+) -> None:
+    """Install pubkey/hosts/known_hosts on one peer; retry transient SSH banner resets."""
+    retry(
+        lambda: _prepare_node(node, pubkey, hosts_ensure, peers, runner),
+        attempts=_MESH_PREPARE_ATTEMPTS,
+        delay_seconds=_MESH_PREPARE_DELAY_SECONDS,
+        what=f"Mesh SSH hosts/known_hosts {node.name}",
+    )
 
 
 def _prepare_node(

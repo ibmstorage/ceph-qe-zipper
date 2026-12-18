@@ -181,8 +181,12 @@ def _ssh_private_key_from_runtime(env_context: dict[str, Any]) -> str:
 
 @pytest.fixture(scope="session")
 def zipper_info(run_manifest: dict[str, Any]) -> dict[str, Any]:
-    """Zipper metadata from run.yaml (present from greenfield deploy or brownfield bringup)."""
-    zipper = run_manifest.get("zipper")
-    if not isinstance(zipper, dict) or not zipper.get("endpoint"):
-        pytest.skip("run manifest has no zipper endpoint (enable at deploy or bring up in test)")
-    return zipper
+    """ZGW / Zipper metadata from run.yaml (``zgw``; legacy ``zipper`` accepted)."""
+    block = run_manifest.get("zgw")
+    if not isinstance(block, dict):
+        block = run_manifest.get("zipper")
+    if not isinstance(block, dict) or not block.get("endpoint"):
+        pytest.skip(
+            "run manifest has no zgw endpoint (add services.zgw at deploy or bring up in test)"
+        )
+    return block

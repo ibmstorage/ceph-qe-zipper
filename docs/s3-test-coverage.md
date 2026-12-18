@@ -17,7 +17,7 @@ traceability only (reference: *S3 test plan for IBM Storage Scale*).
 
 Update **this file**, the matching suite file under [s3-test-cases/](s3-test-cases/README.md), **and** the inventory (when ces_s3-mapped) in the **same change** as any new/removed S3 live test.
 
-Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` (via auth+security), `multiprotocol`, `concurrency`, `versioning`, `lifecycle`, `performance`, `e2e`, `load`, `gpfs`, `tier1`, `ha`.
+Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` (via auth+security), `multiprotocol`, `concurrency`, `versioning`, `lifecycle`, `performance`, `e2e`, `load`, `gpfs`, `tier1`, `ha`, plus Zipper twins `zipper` / `zipper_<suite>` (see [zipper-nsfs.md](zipper-nsfs.md)).
 
 ---
 
@@ -42,10 +42,17 @@ Markers: `s3`, `sanity`, `integrity`, `multipart`, `auth`, `security`, `policy` 
 # Dedicated perf probes
 -m "s3 and performance"
 
-# Everything under tests/s3
+# Everything under tests/s3 (CES NooBaa)
 -m s3
+
+# Same portable suites against Zipper/ZGW (:8000/:8443 testid)
+-m zipper
 ```
 
+**Zipper parity:** every CES S3 package under `tests/s3/<suite>/` has
+`tests/s3/zipper_<suite>/`. Shared case modules where possible;
+`zipper_accounts` is Zipper-authored against `radosgw-admin` (behavioral parity
+with CES `mms3`); `zipper_security` covers HTTP + HTTPS on the GPFS client.
 ---
 
 ## Built now — what each test evaluates

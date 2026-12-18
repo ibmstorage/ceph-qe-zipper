@@ -13,6 +13,12 @@ from framework.context.run_manifest import env_work_root, load_run_manifest
 from helpers.ssh import CommandRunner
 from library.zgw.config import ZgwBringupSpec, load_zgw_profile
 from library.zgw.script import render_bringup_script
+from library.zgw.testid_defaults import (
+    TESTID_BUCKET,
+    TESTID_UID,
+    testid_access_key,
+    testid_secret_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +130,8 @@ def _zgw_info(
     spec: ZgwBringupSpec,
     gpfs_root: str,
 ) -> dict[str, Any]:
+    # testid keys: public vstart / nsfs-impersonate-fixture lab defaults.
+    build_dir = f"{spec.src_dir.rstrip('/')}/build"
     return {
         "host": host,
         "node_name": str(node.get("name") or ""),
@@ -132,9 +140,19 @@ def _zgw_info(
         "repo_url": spec.repo_url,
         "branch": spec.branch,
         "src_dir": spec.src_dir,
+        "build_dir": build_dir,
+        "conf": f"{build_dir}/ceph.conf",
         "gpfs_root": gpfs_root,
         "port": spec.port,
+        "ssl_port": spec.ssl_port,
         "endpoint": f"http://{host}:{spec.port}/",
+        "https_endpoint": f"https://{host}:{spec.ssl_port}/",
+        "ssl_cert": f"{build_dir}/zgw-lab.crt",
+        "ssl_key": f"{build_dir}/zgw-lab.key",
+        "account_name": TESTID_UID,
+        "bucket_name": TESTID_BUCKET,
+        "access_key": testid_access_key(),
+        "secret_key": testid_secret_key(),
     }
 
 

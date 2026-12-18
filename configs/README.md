@@ -104,7 +104,8 @@ Profile **overrides** for ZGW / RGW NSFS (code defaults in `library/zgw/config.p
 | `repo_url` | `https://github.com/ceph/ceph.git` | Ceph source (`rgw-standalone`) |
 | `branch` | `rgw-standalone` | Override only what you need in `zgw.zgw-default` |
 | `src_dir` | `/root/ceph-nsfs` | On the **protocol** node |
-| `port` | `8000` | Beast listen port; bring-up aborts if busy |
+| `port` | `8000` | Beast HTTP listen port; bring-up aborts if busy |
+| `ssl_port` | `8443` | Beast HTTPS listen port (lab self-signed cert) |
 | `ninja_jobs` | `0` | `0` → `max(1, nproc/2)` on the node |
 | `gpfs_root` | empty | Empty → `{filesystem_mount}/rgw-nsfs` |
 | `adopt_cfg` | empty | Optional NooBaa config root for adoption (see below) |
@@ -112,7 +113,7 @@ Profile **overrides** for ZGW / RGW NSFS (code defaults in `library/zgw/config.p
 
 **`adopt_cfg` / CES shared root:** empty = greenfield. For in-place NooBaa→ZGW adoption, point at the live CES S3 config tree on Scale (often under `/ibm/…/ces/s3-config` or similar). Discovery and version gate: [docs/zgw-rgw-nsfs-install.md](../docs/zgw-rgw-nsfs-install.md#adoption-optional--noobaa--zgw) (`mms3` / protocol-node paths). Do not invent an empty adopt directory.
 
-Does **not** build an RPM — clone → cmake → ninja `radosgw` → vstart → re-exec on the protocol node (`git`, `cmake`, `ninja`, `setcap`).
+Does **not** build an RPM — clone → cmake → ninja `radosgw` → vstart → re-exec (HTTP+HTTPS) on the protocol node (`git`, `cmake`, `ninja`, `setcap`, `openssl`). Live S3 against ZGW: `-m zipper` (suites under [`tests/s3/zipper_*`](../tests/s3/)); plain `s3 and …` stays NooBaa. Account admin is `radosgw-admin` (`zipper_accounts`); HTTPS is beast `ssl_port` (`zipper_security`). Run.yaml `zgw:` also records `build_dir`, `conf`, `https_endpoint`, `ssl_cert` / `ssl_key`.
 
 
 ## Credentials

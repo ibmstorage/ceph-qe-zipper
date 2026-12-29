@@ -28,6 +28,10 @@ _UNSUPPORTED_CODES = frozenset(
         "OperationAborted",
         "AccessDenied",
         "UnauthorizedOperation",
+        # Object Lock not enabled / not offered on NSFS lab buckets.
+        "ObjectLockConfigurationNotFoundError",
+        # Multipart UploadPartCopy and similar may return opaque gateway errors.
+        "UnknownError",
     }
 )
 

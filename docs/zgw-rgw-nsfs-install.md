@@ -658,6 +658,8 @@ fi
 
 ## Step 6b — Bind POSIX identity for `testid` (required for CreateBucket)
 
+Automated `ceph-zypper` zipper bring-up runs this step (and creates fixture bucket `zgw-testid`). Manual labs still need it when bringing up by hand.
+
 vstart creates S3 user `testid` with fixed keys and `nsfs` caps, but **does not** bind a Unix uid/gid unless you used `rgw-vstart.sh --with-impersonation`. Without the bind, CreateBucket returns **`403 AccessDenied`** (awscli often crashes with `argument of type 'NoneType' is not iterable` because RGW returns an empty `<Message>`).
 
 Default vstart keys (from `nsfs-impersonate-fixture.py` / posixDB):
@@ -786,7 +788,20 @@ Re-run **Steps 4 → 6b → 7** with the same exports. If you deleted `$SRC`, re
 | Data path               | `/ibm/scale_volume/s3/...` | `/ibm/scale_volume/rgw-nsfs/root/...`                                                  |
 | Wired into CES IP pool? | Yes                        | **Not yet** (lab daemon only)                                                          |
 
-Do not point `ceph-zypper run-tests` CES S3 suites at ZGW unless fixtures/endpoints are intentionally retargeted.
+Use Zipper markers for ZGW live S3 (not plain `-m s3`):
+
+```bash
+ceph-zypper run-tests ... -m zipper          # all Zipper S3 suites
+ceph-zypper run-tests ... -m zipper_sanity   # one suite
+ceph-zypper run-tests ... -m zipper_accounts # radosgw-admin user admin
+ceph-zypper run-tests ... -m zipper_security # HTTP :8000 + HTTPS :8443
+```
+
+Automated bring-up dual-listens **HTTP `:8000`** and **HTTPS `:8443`** (lab
+self-signed under `$BUILD/zgw-lab.crt`). Account admin is
+`library/zipper/admin.py` (`radosgw-admin` + NSFS identity bind), not `mms3`.
+
+See [zipper-nsfs.md](zipper-nsfs.md) and [tests/s3/README.md](../tests/s3/README.md). Plain `-m s3` stays CES NooBaa.
 
 ---
 

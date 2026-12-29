@@ -112,6 +112,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     configured = {str(item) for item in (manifest.get("protocols") or ())}
     scale_clients = manifest.get("scale_clients") or []
     has_gpfs = isinstance(scale_clients, list) and bool(scale_clients)
+    zgw = manifest.get("zgw")
+    if not isinstance(zgw, dict):
+        zgw = manifest.get("zipper")
+    has_zgw = isinstance(zgw, dict) and bool(zgw.get("endpoint"))
     for item in items:
         if configured:
             for protocol in ("nfs", "smb", "s3"):
@@ -122,4 +126,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         if item.get_closest_marker("gpfs") and not has_gpfs:
             item.add_marker(
                 pytest.mark.skip(reason="run manifest has no scale_clients (access=gpfs)")
+            )
+        if item.get_closest_marker("zipper") and not has_zgw:
+            item.add_marker(
+                pytest.mark.skip(
+                    reason="run manifest has no zgw endpoint "
+                    "(add services.zgw at deploy or brownfield bring-up)"
+                )
             )

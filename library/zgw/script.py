@@ -5,6 +5,13 @@ from __future__ import annotations
 import shlex
 
 from library.zgw.config import ZgwBringupSpec
+from library.zgw.testid_defaults import (
+    TESTID_BUCKET,
+    TESTID_POSIX_UID,
+    TESTID_UID,
+    testid_access_key,
+    testid_secret_key,
+)
 
 
 def render_bringup_script(spec: ZgwBringupSpec, *, gpfs_root: str) -> str:
@@ -24,9 +31,15 @@ def render_bringup_script(spec: ZgwBringupSpec, *, gpfs_root: str) -> str:
     user = shlex.quote(spec.rgw_user)
     uid = int(spec.rgw_uid)
     port = int(spec.port)
+    ssl_port = int(spec.ssl_port)
     jobs = int(spec.ninja_jobs)
     # 0 → auto max(1, nproc/2) on the remote host.
     jobs_export = str(jobs) if jobs > 0 else "0"
+    access = shlex.quote(testid_access_key())
+    secret = shlex.quote(testid_secret_key())
+    bucket = shlex.quote(TESTID_BUCKET)
+    s3_uid = shlex.quote(TESTID_UID)
+    posix_uid = int(TESTID_POSIX_UID)
     return f"""#!/usr/bin/env bash
 set -euo pipefail
 
@@ -38,6 +51,7 @@ export GPFS_ROOT={root}
 export NSFS_BASE={nsfs}
 export ADOPT_CFG={adopt}
 export PORT={port}
+export SSL_PORT={ssl_port}
 export NINJA_JOBS={jobs_export}
 export RGW_USER={user}
 export RGW_UID={uid}
@@ -56,22 +70,39 @@ command -v git >/dev/null || need_pkgs+=(git)
 command -v cmake >/dev/null || need_pkgs+=(cmake)
 command -v ninja >/dev/null || need_pkgs+=(ninja-build)
 command -v setcap >/dev/null || need_pkgs+=(libcap)
+command -v openssl >/dev/null || need_pkgs+=(openssl)
 rpm -q liburing-devel &>/dev/null || need_pkgs+=(liburing-devel)
 if ((${{#need_pkgs[@]}})); then
   echo "Installing ZGW build packages: ${{need_pkgs[*]}}"
   dnf install -y "${{need_pkgs[@]}}"
 fi
-for tool in git cmake ninja setcap; do
+for tool in git cmake ninja setcap openssl; do
   command -v "$tool" >/dev/null || {{
     echo "ERROR: required tool missing after package install: $tool" >&2
     exit 1
   }}
 done
 
+# NSFS impersonation needs io_uring. Some lab images ship with it fully disabled (2).
+if [[ -r /proc/sys/kernel/io_uring_disabled ]]; then
+  cur=$(cat /proc/sys/kernel/io_uring_disabled 2>/dev/null || echo "")
+  if [[ "$cur" != "0" ]]; then
+    echo "Enabling kernel.io_uring_disabled=0 (was $cur) for NSFS impersonation"
+    sysctl -w kernel.io_uring_disabled=0 >/dev/null
+    mkdir -p /etc/sysctl.d
+    echo 'kernel.io_uring_disabled = 0' >/etc/sysctl.d/99-zgw-io-uring.conf
+  fi
+fi
+
 # Refuse a busy listen port before the long source build (stale daemon / other service).
 if ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then
   echo "ERROR: TCP port $PORT is already in use — free it before ZGW bring-up" >&2
   ss -ltnH "sport = :$PORT" || true
+  exit 1
+fi
+if ss -ltnH "sport = :$SSL_PORT" 2>/dev/null | grep -q .; then
+  echo "ERROR: TCP ssl_port $SSL_PORT is already in use — free it before ZGW bring-up" >&2
+  ss -ltnH "sport = :$SSL_PORT" || true
   exit 1
 fi
 
@@ -181,6 +212,7 @@ done
 
 pkill -f "$BUILD/bin/radosgw" 2>/dev/null || true
 fuser -k "${{PORT}}/tcp" 2>/dev/null || true
+fuser -k "${{SSL_PORT}}/tcp" 2>/dev/null || true
 sleep 1
 if ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then
   echo "ERROR: TCP port $PORT still in use after cleanup — aborting bind" >&2
@@ -197,6 +229,7 @@ fi
 
 pkill -f "$BUILD/bin/radosgw" 2>/dev/null || true
 fuser -k "${{PORT}}/tcp" 2>/dev/null || true
+fuser -k "${{SSL_PORT}}/tcp" 2>/dev/null || true
 sleep 1
 if ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; then
   echo "ERROR: TCP port $PORT still in use after vstart stop — aborting bind" >&2
@@ -211,6 +244,21 @@ grep -q rgw_nsfs_listing_revalidate "$CONF" || \\
 grep -q rgw_nsfs_dynamic_supplemental_groups "$CONF" || \\
   sed -i '/rgw backend store = nsfs/a\\        rgw_nsfs_dynamic_supplemental_groups = true' "$CONF"
 
+# Lab self-signed TLS for beast ssl_port (HTTPS put/get parity with CES :6443).
+# Cert paths must be readable by $RGW_USER — $BUILD often lives under /root (0700),
+# so materialize copies under /tmp for the frontend.
+CRT=/tmp/zgw-lab.crt
+KEY=/tmp/zgw-lab.key
+if [[ ! -f $CRT || ! -f $KEY ]]; then
+  echo "Generating lab self-signed cert $CRT"
+  openssl req -x509 -nodes -newkey rsa:2048 \\
+    -keyout "$KEY" -out "$CRT" -days 3650 \\
+    -subj "/CN=zgw-lab"
+fi
+chmod a+r "$CRT" "$KEY"
+# Keep copies next to the build tree for operators inspecting the node.
+cp -f "$CRT" "$KEY" "$BUILD/" 2>/dev/null || true
+
 # conf + libs must also be readable by rgwnsfs; keep nsfs dirs owned by rgwnsfs.
 chmod a+r "$CONF" 2>/dev/null || true
 chmod -R a+rX "$BUILD/lib" 2>/dev/null || true
@@ -221,11 +269,15 @@ rm -rf "$BUILD/dev/rgw/nsfs/lmdb"/*
 mkdir -p "$BUILD/dev/rgw/nsfs/lmdb"
 chown -R "$RGW_USER:$RGW_USER" "$BUILD/dev/rgw/nsfs/lmdb"
 
-runuser -u "$RGW_USER" -- env LD_LIBRARY_PATH="$BUILD/lib" \\
-  "$BUILD/bin/radosgw" \\
-    -c "$CONF" \\
+FRONTEND="beast port=$PORT ssl_port=$SSL_PORT ssl_certificate=$CRT ssl_private_key=$KEY"
+# Impersonation threads allocate io_uring rings against RLIMIT_MEMLOCK.
+ulimit -l unlimited 2>/dev/null || true
+runuser -u "$RGW_USER" -- bash -lc "ulimit -l unlimited 2>/dev/null || true; \\
+  export LD_LIBRARY_PATH=$BUILD/lib; \\
+  exec \\"$BUILD/bin/radosgw\\" \\
+    -c \\"$CONF\\" \\
     -n client.rgw.$PORT \\
-    --rgw_frontends="beast port=$PORT" \\
+    --rgw_frontends=\\"$FRONTEND\\" \\
     --log-file=/tmp/rgw-nsfs-$PORT.log \\
     --admin-socket=/tmp/rgw-nsfs-$PORT.asok \\
     --pid-file=/tmp/rgw-nsfs-$PORT.pid \\
@@ -233,17 +285,46 @@ runuser -u "$RGW_USER" -- env LD_LIBRARY_PATH="$BUILD/lib" \\
     --rgw_nsfs_listing_revalidate=true \\
     --rgw_nsfs_inotify=false \\
     --rgw_nsfs_dynamic_supplemental_groups=true \\
-    --debug-rgw=10 --debug-ms=0
+    --debug-rgw=10 --debug-ms=0"
 
 sleep 2
 pgrep -a radosgw || true
 ss -ltnH "sport = :$PORT" || true
+ss -ltnH "sport = :$SSL_PORT" || true
 ./bin/radosgw --version
 code=$(curl -s -o /dev/null -w "%{{http_code}}" "http://127.0.0.1:$PORT/" || true)
 echo "HTTP $code"
+ssl_code=$(curl -sk -o /dev/null -w "%{{http_code}}" "https://127.0.0.1:$SSL_PORT/" || true)
+echo "HTTPS $ssl_code"
 if ! ss -ltnH "sport = :$PORT" | grep -q .; then
   echo "ERROR: radosgw not listening on :$PORT — see /tmp/rgw-nsfs-$PORT.log" >&2
   exit 1
 fi
-echo "OK — ZGW daemon up on :$PORT  log=/tmp/rgw-nsfs-$PORT.log host=$(hostname)"
+if ! ss -ltnH "sport = :$SSL_PORT" | grep -q .; then
+  echo "ERROR: radosgw not listening on ssl_port :$SSL_PORT — see /tmp/rgw-nsfs-$PORT.log" >&2
+  exit 1
+fi
+
+# Bind POSIX identity for vstart user testid (required for CreateBucket under impersonation).
+# Keys from library.zgw.testid_defaults (public Ceph lab fixture).
+getent group rgwfix >/dev/null || groupadd -g 70010 rgwfix
+getent passwd rgwalice >/dev/null || \\
+  useradd -u {posix_uid} -M -N -s /sbin/nologin -G rgwfix rgwalice
+FIX="$SRC/src/script/rgw/nsfs-impersonate-fixture.py"
+if [[ -f $FIX ]]; then
+  echo "Binding {TESTID_UID} → uid {posix_uid} via nsfs-impersonate-fixture.py"
+  python3 "$FIX" \\
+    127.0.0.1 "$PORT" \\
+    {access} \\
+    {secret} \\
+    {bucket} \\
+    {s3_uid} {posix_uid}
+  ./bin/radosgw-admin -c "$CONF" user info --uid={s3_uid} 2>/dev/null | head || true
+  ./bin/radosgw-admin -c "$CONF" bucket list 2>/dev/null || true
+else
+  echo "ERROR: $FIX missing — CreateBucket will AccessDenied without identity bind" >&2
+  exit 1
+fi
+
+echo "OK — ZGW daemon up on :$PORT (HTTP) and :$SSL_PORT (HTTPS)  log=/tmp/rgw-nsfs-$PORT.log host=$(hostname)"
 """

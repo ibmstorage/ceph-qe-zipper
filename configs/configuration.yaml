@@ -112,6 +112,7 @@ zgw:
     branch: rgw-standalone
     src_dir: /root/ceph-nsfs
     port: 8000
+    ssl_port: 8443
     ninja_jobs: 0
     gpfs_root: ""
     adopt_cfg: ""

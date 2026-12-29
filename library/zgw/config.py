@@ -21,6 +21,7 @@ class ZgwBringupSpec:
     branch: str = "rgw-standalone"
     src_dir: str = "/root/ceph-nsfs"
     port: int = 8000
+    ssl_port: int = 8443
     ninja_jobs: int = 0
     gpfs_root: str = ""
     adopt_cfg: str = ""
@@ -68,6 +69,7 @@ def _merge(base: ZgwBringupSpec, raw: dict[str, Any]) -> ZgwBringupSpec:
         branch=str(raw.get("branch") or base.branch),
         src_dir=str(raw.get("src_dir") or base.src_dir),
         port=int(raw.get("port") or base.port),
+        ssl_port=int(raw.get("ssl_port") or base.ssl_port),
         ninja_jobs=ninja,
         gpfs_root=str(raw.get("gpfs_root") or base.gpfs_root),
         adopt_cfg=str(raw.get("adopt_cfg") or base.adopt_cfg),

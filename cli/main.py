@@ -141,9 +141,9 @@ def build_run_tests_pytest_argv(args: Args, *, work_dir: str) -> list[str]:
     """Build pytest argv for ``ceph-zypper run-tests``.
 
     Do not force ``-s`` or ``--log-cli-level``: without ``-s``, pytest capture
-    hides console INFO (file ``--log-file`` still gets DEBUG). Pass ``-- -s``
-    when you want live TEST START / step / SSH / S3 lines. Avoid log_cli — it
-    duplicates every INFO line.
+    hides console INFO (file ``--log-file`` still gets DEBUG). Pass ``-s``
+    (not ``-- -s``) when you want live TEST START / step / SSH / S3 lines.
+    Avoid log_cli — it duplicates every INFO line.
     """
     argv = [
         args.suite,
@@ -160,7 +160,10 @@ def build_run_tests_pytest_argv(args: Args, *, work_dir: str) -> list[str]:
         argv.extend(["--zypper-configuration", args.configuration])
     if args.ssh_log:
         argv.extend(["--ssh-log", args.ssh_log])
-    argv.extend(args.pytest_args)
+    # Drop a lone ``--`` from parse_known_args; pytest treats args after ``--``
+    # as file paths, so ``… -- -s`` becomes ``file not found: -s``.
+    extra = [a for a in args.pytest_args if a != "--"]
+    argv.extend(extra)
     return argv
 
 

@@ -38,6 +38,11 @@ def test_render_script_has_source_build_steps() -> None:
     assert "sport = :$PORT" in script
     assert "ERROR: TCP port" in script
     assert "WITH_MGR=OFF" in script
+    assert "nsfs-impersonate-fixture.py" in script
+    assert "zgw-testid" in script
+    assert "ssl_port=" in script
+    assert "zgw-lab.crt" in script
+    assert "SSL_PORT=8443" in script
 
 
 def test_load_zgw_profile_from_shipped_config() -> None:
@@ -45,6 +50,7 @@ def test_load_zgw_profile_from_shipped_config() -> None:
     assert spec.branch == "rgw-standalone"
     assert "ceph/ceph" in spec.repo_url
     assert spec.port == 8000
+    assert spec.ssl_port == 8443
     assert spec.ninja_jobs == 0
 
 
@@ -102,6 +108,10 @@ def test_deploy_dry_run_with_services_zgw_on_protocol(tmp_path: Path) -> None:
     assert loaded["zgw"]["placement"] == "protocol"
     assert loaded["zgw"]["port"] == 8000
     assert loaded["zgw"]["endpoint"].startswith("http://")
+    assert loaded["zgw"]["account_name"] == "testid"
+    assert loaded["zgw"]["bucket_name"] == "zgw-testid"
+    assert loaded["zgw"]["access_key"]
+    assert loaded["zgw"]["https_endpoint"].startswith("https://")
     p1 = next(n for n in loaded["nodes"] if n["id"] == "p1")
     assert "zgw" in p1["roles"]
     assert "protocol" in p1["roles"]
@@ -181,8 +191,12 @@ def test_bringup_dry_run_updates_manifest(tmp_path: Path) -> None:
     assert info["host"] == "192.0.2.20"
     assert info["placement"] == "protocol"
     assert info["endpoint"] == "http://192.0.2.20:8000/"
+    assert info["https_endpoint"] == "https://192.0.2.20:8443/"
+    assert info["ssl_port"] == 8443
+    assert info["build_dir"] == "/root/ceph-nsfs/build"
     loaded = yaml.safe_load(manifest.read_text(encoding="utf-8"))
     assert loaded["zgw"]["host"] == "192.0.2.20"
+    assert loaded["zgw"]["https_endpoint"] == "https://192.0.2.20:8443/"
 
 
 def test_services_zgw_without_role_raises(tmp_path: Path) -> None:
